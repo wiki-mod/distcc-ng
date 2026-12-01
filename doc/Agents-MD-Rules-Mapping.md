@@ -43,7 +43,7 @@ Dieses Mapping ordnet die bisherigen numerischen Regeln der neuen stabilen Rule-
 | 38 | `[AG-CODE-001]` | Kommentarstandard |
 | 39 | `[AG-CODE-001]` | `Why:`-Semantik |
 | 40 | `[AG-CODE-001]` | What / Why / From |
-| 41 | `[AG-CODE-002]` | Fehlendes `Why:` |
+| 41 | `[AG-CODE-012]` | Fehlender Grund (vorher `[AG-CODE-002]`) |
 | 42 | `[AG-CODE-003]` | TODO / Placeholder |
 | 43 | `[AG-REL-001]` | Release Tag |
 | 44 | `[AG-REL-002]` | CHANGELOG |
