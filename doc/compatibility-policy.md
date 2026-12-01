@@ -91,9 +91,10 @@ criterion `OSPS-DO-06.01`).
 
 - **GitHub Actions** (the workflows under `.github/workflows/`) are the one
   category of dependency with automated update tooling: `.github/dependabot.yml`
-  opens a weekly update PR per action, for both `master` and `current_dev`.
-  Each such PR still goes through the same review, CI, and (for `master`)
-  explicit maintainer-approval gates as any other pull request — Dependabot
+  opens one weekly update PR against `current_dev` that covers every action
+  and every pinned Docker base image together; `master` receives the same
+  updates when `current_dev` is promoted. That PR still goes through the
+  same review and CI gates as any other pull request — Dependabot
   only proposes the update, it never merges one itself. `.github/workflows/osv-scanner.yml`
   adds a real-time gate on top of that periodic cadence: every pull request
   and push is checked against OSV.dev's advisory database for known-

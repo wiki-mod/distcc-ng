@@ -157,6 +157,13 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Changed
 
+- **`.github/dependabot.yml`**: all update entries now belong to one
+  multi-ecosystem group that targets `current_dev` only, so each weekly run
+  opens a single pull request for GitHub Actions and all pinned Docker base
+  images together instead of one pull request per ecosystem, directory,
+  and branch. `master` no longer receives Dependabot pull requests and gets
+  the same updates when `current_dev` is promoted.
+
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the
   `distcc-ng-pump` Docker image, matching Debian's own real
