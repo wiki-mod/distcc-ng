@@ -84,6 +84,16 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`test/comfychair.py`, `test/testdistcc.py`, `Makefile.in`**: `make -j
+  check` and test runs started at the same time on one host no longer
+  interfere. Every run gets its own scratch root under `_testtmp`, removed
+  after a passing run and kept after a failing one; every test daemon gets
+  its port from one function, which moves past ports held by other
+  processes up to 65535 and accepts a port only on the daemon's own bind
+  result. `Compile_c_Case` takes its reference time from the `.d` file's
+  own mtime, removing a clock race left after DISTCC-NG #196.
+  `daemon-installcheck` uses its own temporary directory.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
