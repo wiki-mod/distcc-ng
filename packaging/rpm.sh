@@ -79,7 +79,9 @@ fi
 RPM_SOURCE_DIR="/tmp/rpmsource-$fullname"
 RPM_BUILD_DIR="/tmp/rpmbuild-$fullname"
 
-trap 'rm -rf $RPM_SOURCE_DIR $RPM_BUILD_DIR; exit $?' EXIT HUP INT TERM
+# Save $? before rm runs: rm resets it to 0 and would hide a failed rpmbuild.
+trap 'rc=$?; rm -rf $RPM_SOURCE_DIR $RPM_BUILD_DIR; exit $rc' EXIT
+trap 'exit 1' HUP INT TERM
 
 rm -rf "$RPM_SOURCE_DIR" "$RPM_BUILD_DIR"
 mkdir "$RPM_SOURCE_DIR"
