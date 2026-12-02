@@ -1004,7 +1004,7 @@ Examples include a new `apt` dependency, `BuildRequires` entry, or linked librar
 **Invalid evidence:** Treating it as an ordinary dependency bump without evaluating support impact.
 ### **REL-COMPAT-02** Platform-conditional behavior
 **Applies when:** Platform-conditional code changed.
-**Requirement:** The supported platform matrix in `doc/compatibility-policy.md`, including applicable FreeBSD, Cygwin, and current Linux behavior, MUST be reconfirmed for the changed code.
+**Requirement:** The supported platform matrix in `doc/compatibility-policy.md`, including current Linux behavior, MUST be reconfirmed for the changed code.
 A change protected by `#ifdef` or configure-time detection on one platform MUST have its intended behavior or no-op behavior on the other supported platforms confirmed.
 **Invalid evidence:** Assuming the conditional is correct because the source expression looks correct.
 ## CI and release pipeline sanity
