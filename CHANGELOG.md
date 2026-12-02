@@ -169,6 +169,8 @@ See `doc/release-versioning.md` for the full versioning and release process.
 - **`.github/workflows/c-build.yml`, `.github/actions/install-build-deps`**:
   the `make_check (macOS-latest)` leg and its Homebrew install path are
   removed; macOS is not a target platform (maintainer decision).
+  `doc/compatibility-policy.md` lists FreeBSD, Cygwin, Windows and macOS
+  as non-target platforms, and REL-COMPAT-02 covers Linux only.
   `make_check` runs on `ubuntu-latest` only and passes `python3` to
   `configure`, which is the interpreter the Linux leg already used.
 
