@@ -8,10 +8,14 @@
 
 ## The problem
 
-`dcc_fix_debug_info()` runs in `distccd` for every pump-mode compile
-(`src/serve.c`, `dcc_fix_debug_info(temp_o, "/", temp_dir)`). A preforked
-`distccd` child serves up to 50 requests before it exits
-(`src/prefork.c`), so each leak below repeats up to 50 times per child.
+`dcc_fix_debug_info()` runs in `distccd` after every successful
+pump-mode compile (`src/serve.c`, `cpp_where == DCC_CPP_ON_SERVER`,
+`dcc_fix_debug_info(temp_o, "/", temp_dir)`), with or without `-g`. A
+preforked `distccd` child loops while
+`ireq < child_requests || now - start < child_lifetime` (50 requests,
+60 seconds, `src/prefork.c`), so it serves at least 50 requests and runs
+at least 60 seconds; each leak below repeats once per such compile for
+the whole lifetime of the child.
 
 **1. Padded client path.** `dcc_fix_debug_info()` allocates
 `client_path_plus_slashes` (`strlen(server_path) + 1` bytes), passes it to
