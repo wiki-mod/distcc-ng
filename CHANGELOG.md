@@ -89,8 +89,11 @@ See `doc/release-versioning.md` for the full versioning and release process.
   `strlen(server_path) + 1` bytes per successful pump-mode compile, for
   the whole lifetime of a preforked child (at least 50 requests and 60
   seconds, `src/prefork.c`). Verified with LeakSanitizer in the buildtools image
-  (20-byte leak before, none after). The CI ASan job does not see it
-  because it runs with `detect_leaks=0`. Upstream note:
+  (20-byte leak before, none after). The CI ASan job runs with
+  `detect_leaks=0`; built with that job's exact flags, the three
+  `FixDebugInfo*_Case` tests pass with `detect_leaks=0` and fail with
+  `detect_leaks=1` (LeakSanitizer at `dcc_fix_debug_info`) before the fix,
+  and pass with `detect_leaks=1` after it. Upstream note:
   `support-upstream/issue-fix-debug-info-leaks.md`.
 
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`

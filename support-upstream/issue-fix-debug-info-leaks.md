@@ -97,6 +97,13 @@ Container
 | fork before the fix | 1 | 1 leak, 20 bytes from `dcc_fix_debug_info` (`src/fix_debug_info.c:341`) | 2 → 0 |
 | fork with the fix | 0 | no report | 2 → 0 |
 
-The CI ASan job runs with `ASAN_OPTIONS=detect_leaks=0` (accepted
-client-side exit-time pattern, PR #352), which is why it did not report
-this server-side leak.
+Why the fork's CI did not report it: the CI ASan job runs `make check`
+with `ASAN_OPTIONS=detect_leaks=0` (accepted client-side exit-time
+pattern, PR #352). Same container, built with that job's exact
+`./configure CFLAGS=...` line, running
+`make distcc-maintainer-check TESTDISTCC_OPTS="FixDebugInfoGnuCompressed_Case FixDebugInfoNonElf_Case FixDebugInfoElf32Compressed_Case"`:
+
+| Tree | `detect_leaks=0` | `detect_leaks=1` |
+|---|---|---|
+| fork before the fix | 3 × OK | 3 × FAIL, LeakSanitizer at `dcc_fix_debug_info` (`src/fix_debug_info.c:341`) |
+| fork with the fix | not run | 3 × OK |
