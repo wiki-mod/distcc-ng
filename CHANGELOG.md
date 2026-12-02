@@ -84,6 +84,14 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`src/fix_debug_info.c`**: `dcc_fix_debug_info()` now frees the
+  slash-padded client path it allocates. distccd leaked
+  `strlen(server_path) + 1` bytes per pump-mode compile, up to 50 times
+  per preforked child. Verified with LeakSanitizer in the buildtools image
+  (20-byte leak before, none after). The CI ASan job does not see it
+  because it runs with `detect_leaks=0`. Upstream note:
+  `support-upstream/issue-fix-debug-info-leaks.md`.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
