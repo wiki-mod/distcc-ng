@@ -84,6 +84,15 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
+  now keep the result of `strrchr()` on their `const char *` argument in a
+  `const char *`. glibc 2.43 returns a `const`-qualified pointer from
+  `strrchr()` for a `const` argument in C23 mode, so the old `char *`
+  variable failed the default `-Werror` build with
+  `-Werror=discarded-qualifiers` on Ubuntu 26.04 (the current
+  `ubuntu-latest` CI runner) and other distributions with glibc 2.43.
+  Neither function writes through the pointer; behavior is unchanged.
+
 - **`packaging/RedHat/rpm.spec`** (issue #479, PR #544): `make rpm` and
   `make deb` failed with "can't cd to distcc-ng-3.6.6" since 9990404c,
   because rpm expands macros inside spec comments and a prose comment

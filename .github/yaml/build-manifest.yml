@@ -16,7 +16,7 @@ base_images:
   # What: OSS-Fuzz builder base of the ClusterFuzzLite image.
   # Why: :v1 lineage; its old glibc matches the host check.
   # From: Issue #267, Issue #479, PR #544
-  oss_fuzz_base_builder: "gcr.io/oss-fuzz-base/base-builder:v1@sha256:e67da2b0f6156b29b62734305a8c74db61aaf3158c7ab96386a07974fb33cdc8"
+  oss_fuzz_base_builder: "gcr.io/oss-fuzz-base/base-builder:v1@sha256:97c95b82b75d46f22d35fcc8f9d1d70e8bd410ba0f234b2575560e5f00749433"
   # What: ClusterFuzzLite build/run step images run by ci.sh.
   # Why: Pinned by digest along the v1 channel.
   # From: Issue #267, Issue #479, PR #544
@@ -79,10 +79,10 @@ external_versions:
   # Why: Upstream ships a bare binary, not an archive.
   # From: Issue #479
   osv_scanner:
-    version: "v2.6.0"
+    version: "v2.7.1"
     source: "google/osv-scanner"
     url: "https://github.com/google/osv-scanner/releases/download/{version}/osv-scanner_linux_amd64"
-    sha256: "ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108"
+    sha256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
     archive: "binary"
     bin: "osv-scanner"
   # What: Trivy CLI release run directly by ci.sh.
@@ -374,8 +374,8 @@ ci_engine:
       uses: "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
       version: "v6.1.0"
     upload_artifact:
-      uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
-      version: "v7.0.1"
+      uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+      version: "v7.0.2"
   # What: Upload name and retention days per artifact kind.
   # Why: ci.sh picks the files; these reports outlive the run.
   # From: Issue #267, Issue #479, PR #370, PR #544
