@@ -84,6 +84,16 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`test/testdistcc.py`**: `SystemIncludeDirectories_Case` and
+  `CPlusPlus_SystemIncludeDirectories_Case` now ask the test compiler (`-H`)
+  where it finds `<sys/types.h>` instead of requiring
+  `/usr/include/sys/types.h`. On Debian/Ubuntu multiarch the header is
+  under `/usr/include/<triplet>/`, so both tests were `NotRun` in every
+  Linux CI job since the 2013 work-around for upstream issue 127. Verified
+  on Debian 13 (4 x NOTRUN before, 4 x OK after, plain and pump mode) and
+  Alpine 3.22 (4 x OK). Upstream note:
+  `support-upstream/issue-system-include-dir-tests-multiarch.md`.
+
 - **`test/comfychair.py`, `test/testdistcc.py`, `Makefile.in`**: `make -j
   check` and test runs started at the same time on one host no longer
   interfere. Every run gets its own scratch root under `_testtmp`, removed
