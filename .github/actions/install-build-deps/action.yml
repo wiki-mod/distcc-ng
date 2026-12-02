@@ -9,9 +9,7 @@ description: >-
   through a bounded per-attempt timeout instead of ConorMacBride/
   install-package's single, unretried `apt update` -- GitHub-hosted
   ubuntu-latest's default mirror has twice hung indefinitely and burned a
-  whole job timeout with nothing to show for it. The brew path (macOS
-  matrix legs, only c-build.yml uses it) is unaffected and still goes
-  through ConorMacBride/install-package unchanged.
+  whole job timeout with nothing to show for it.
 
 inputs:
   # What: The default apt list includes libelf-dev.
@@ -25,12 +23,6 @@ inputs:
     default: >-
       clang libavahi-client-dev libpopt-dev gdb python3-dev
       python3-setuptools ccache libzstd-dev libelf-dev
-  brew:
-    description: >-
-      Optional Homebrew package list, passed through unchanged for macOS
-      matrix legs (only c-build.yml needs this).
-    required: false
-    default: ""
 
 runs:
   using: composite
@@ -68,7 +60,3 @@ runs:
           attempt=$((attempt + 1))
           sleep 10
         done
-    - if: runner.os == 'macOS'
-      uses: ConorMacBride/install-package@3e7ad059e07782ee54fa35f827df52aae0626f30 # v1.1.0
-      with:
-        brew: ${{ inputs.brew }}

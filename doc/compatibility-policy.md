@@ -14,6 +14,9 @@ This is a deliberate, one-time maintainer decision (issue #65, 2026-07-16)
 carving out these specific platforms — not a precedent for silently
 narrowing support for anything else still in real use.
 
+**macOS is not a target platform** (maintainer decision, 2026-12-02). It
+is not built or tested in CI.
+
 ## The rule
 
 Any change that could raise the minimum required compiler version, C

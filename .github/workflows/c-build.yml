@@ -102,16 +102,13 @@ jobs:
     # What: No job-level `if:` here, unlike the other gated jobs below;
     # every step is gated instead, keeping the matrix expansion intact.
     # Why: A matrixed job's `if:` evaluates before the matrix expands, so
-    # a false job-level `if:` collapses both legs into one check-run
-    # instead of the two named contexts master's ruleset requires,
-    # silently losing the required checks again on a docs-only PR
-    # (confirmed live on PR #336, after PR #337/#338 had already "fixed"
-    # this once).
+    # a false job-level `if:` collapses the leg into one check-run named
+    # make_check instead of the make_check (ubuntu-latest) context the
+    # rulesets require, losing the required check on a docs-only PR.
     # From: PR #336, PR #337, PR #338
     strategy:
       matrix:
         os:
-        - macOS-latest
         - ubuntu-latest
       fail-fast: false
     runs-on: ${{ matrix.os }}
@@ -126,9 +123,7 @@ jobs:
       id-token: write
       attestations: write
     # What: Pins CCACHE_DIR explicitly.
-    # Why: ccache's own default cache_dir differs by platform
-    # (~/.cache/ccache on Linux, ~/Library/Caches/ccache on macOS); pinning
-    # it keeps the actions/cache path below correct on both matrix legs.
+    # Why: The actions/cache path below must equal ccache's cache_dir.
     # From: Issue #54, PR #61
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache-dir
@@ -160,16 +155,6 @@ jobs:
       # From: Issue #502
       - if: needs.changes.outputs.relevant == 'true'
         uses: ./.github/actions/install-build-deps
-        with:
-          # What: Includes automake (for aclocal) but no gdb entry.
-          # Why: Homebrew packages aclocal with automake even though
-          # automake itself isn't used.
-          # From: Issue #362, PR #434
-          brew: autoconf automake popt python@3.13 python-setuptools ccache zstd
-          # brew-cask: TODO
-          # choco: TODO
-      - if: needs.changes.outputs.relevant == 'true'
-        run: which python3.13 || which python3
       # What: Caches ccache's own object cache (content-addressed), using
       # a rolling key that always restores the latest for this OS and
       # always saves a new one.
@@ -200,15 +185,13 @@ jobs:
             autoconf-${{ matrix.os }}-
       - if: needs.changes.outputs.relevant == 'true'
         run: ./autogen.sh
-      # What: Pins PYTHON to 3.13 (macOS's default 3.14 breaks CI here for
-      # unknown reasons) and passes CC as ccache's absolute path.
+      # What: Passes CC as ccache's absolute path.
       # Why: `make check`'s maintainer-check-no-set-path target runs
-      # `$(CC) --version` under a restricted PATH that deliberately
-      # excludes Homebrew's /opt/homebrew/bin, where a bare "ccache" would
-      # fail to resolve.
+      # `$(CC) --version` under a restricted PATH; an absolute path
+      # resolves independent of that PATH.
       # From: Issue #54, PR #61
       - if: needs.changes.outputs.relevant == 'true'
-        run: ./configure CC="$(command -v ccache) cc" PYTHON="$(which python3.13 || which python3)"
+        run: ./configure CC="$(command -v ccache) cc" PYTHON="$(command -v python3)"
       - if: needs.changes.outputs.relevant == 'true'
         run: make
       - if: needs.changes.outputs.relevant == 'true'
