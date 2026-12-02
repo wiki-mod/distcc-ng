@@ -88,8 +88,9 @@ See `doc/release-versioning.md` for the full versioning and release process.
   `CPlusPlus_SystemIncludeDirectories_Case` now ask the test compiler (`-H`)
   where it finds `<sys/types.h>` instead of requiring
   `/usr/include/sys/types.h`. On Debian/Ubuntu multiarch the header is
-  under `/usr/include/<triplet>/`, so both tests were `NotRun` in every
-  Linux CI job since the 2013 work-around for upstream issue 127. Verified
+  under `/usr/include/<triplet>/`, so the 2013 work-around for upstream
+  issue 127 skipped both tests there (e.g. `make_check (ubuntu-latest)`,
+  run 46926556856: `NOTRUN`). Verified
   on Debian 13 (4 x NOTRUN before, 4 x OK after, plain and pump mode) and
   Alpine 3.22 (4 x OK). Upstream note:
   `support-upstream/issue-system-include-dir-tests-multiarch.md`.
