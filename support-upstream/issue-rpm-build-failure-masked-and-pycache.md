@@ -108,7 +108,7 @@ Container `fedora:44` (rpm 6.0.2, gcc 16.2.1, glibc 2.43), local Docker,
 | Tree | `make rpm` exit | Result in log | `.rpm` files |
 |---|---|---|---|
 | upstream `8d569d19` | 0 | `src/filename.c` `-Werror=discarded-qualifiers` (entry 60), `Bad exit status ... (%build)` | 0 |
-| upstream `8d569d19` + entry-60 fix | 0 | `Installed (but unpackaged) file(s) found`: 23 × `include_server/__pycache__/*.cpython-314.opt-1.pyc`, after `brp-python-bytecompile` | 0 |
+| upstream `8d569d19` + entry-60 fix | 0 | `Installed (but unpackaged) file(s) found`: 23 × `include_server/__pycache__/*.cpython-314.opt-1.pyc` (added by `brp-python-bytecompile`) and `/usr/sbin/update-distcc-symlinks` (distcc/distcc#282, #418) | 0 |
 | fork, fixed `rpm.sh` + original spec | 2 | `Bad exit status ... (%prep)` | 0 |
 | fork, fixed `rpm.sh` + fixed spec | 0 | 5 × `Wrote:` | 5 |
 
