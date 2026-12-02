@@ -166,6 +166,12 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Changed
 
+- **`.github/workflows/c-build.yml`, `.github/actions/install-build-deps`**:
+  the `make_check (macOS-latest)` leg and its Homebrew install path are
+  removed; macOS is not a target platform (maintainer decision).
+  `make_check` runs on `ubuntu-latest` only and passes `python3` to
+  `configure`, which is the interpreter the Linux leg already used.
+
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the
   `distcc-ng-pump` Docker image, matching Debian's own real
