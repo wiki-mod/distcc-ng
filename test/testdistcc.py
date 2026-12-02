@@ -1837,15 +1837,30 @@ int main(void) {
         self.assert_equal(msgs, "hello objective-c++\n")
 
 
+def _sys_types_include_dir(case):
+    """Return the directory D from which the test compiler reads
+    <sys/types.h> as D/sys/types.h, or raise NotRunError.
+
+    Asks the compiler itself (-H lists each header it opens) instead of
+    assuming /usr/include: on Debian/Ubuntu multiarch the header is in
+    /usr/include/<triplet>/sys/types.h, which made both system include
+    directory tests NotRun there."""
+    out, err = case.runcmd(
+        "printf '#include <sys/types.h>\\n' | %s -H -E -x c - -o /dev/null"
+        % case._cc)
+    for line in err.splitlines():
+        m = re.match(r'^\. (/.+)/sys/types\.h$', line)
+        if m:
+            return m.group(1)
+    raise comfychair.NotRunError(
+        "the compiler did not report the path of <sys/types.h>")
+
+
 class SystemIncludeDirectories_Case(Compilation_Case):
-    """Test -I/usr/include/sys"""
+    """Test -I<system include dir> with "sys/types.h" """
 
     def compileOpts(self):
-        if os.path.exists("/usr/include/sys/types.h"):
-          return "-I/usr/include/"
-        else:
-          raise comfychair.NotRunError (
-              "This test requires /usr/include/sys/types.h")
+        return "-I%s/" % _sys_types_include_dir(self)
 
     def headerSource(self):
         return """
@@ -1854,7 +1869,7 @@ class SystemIncludeDirectories_Case(Compilation_Case):
 
     def source(self):
         return """
-#include "sys/types.h"    /* Should resolve to /usr/include/sys/types.h. */
+#include "sys/types.h"    /* Should resolve to the system sys/types.h. */
 #include <stdio.h>
 #include "testhdr.h"
 int main(void) {
@@ -1869,14 +1884,10 @@ int main(void) {
 
 
 class CPlusPlus_SystemIncludeDirectories_Case(CPlusPlus_Case):
-    """Test -I/usr/include/sys for a C++ program"""
+    """Test -I<system include dir>/sys with "types.h" for a C++ program"""
 
     def compileOpts(self):
-        if os.path.exists("/usr/include/sys/types.h"):
-          return "-I/usr/include/sys"
-        else:
-          raise comfychair.NotRunError (
-              "This test requires /usr/include/sys/types.h")
+        return "-I%s/sys" % _sys_types_include_dir(self)
 
     def headerSource(self):
         return """
@@ -1885,7 +1896,7 @@ class CPlusPlus_SystemIncludeDirectories_Case(CPlusPlus_Case):
 
     def source(self):
         return """
-#include "types.h"    /* Should resolve to /usr/include/sys/types.h. */
+#include "types.h"    /* Should resolve to the system sys/types.h. */
 #include "testhdr.h"
 #include <stdio.h>
 int main(void) {
