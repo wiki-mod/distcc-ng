@@ -176,6 +176,12 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Documentation
 
+- **`AGENTS.md`**: `[AG-CODE-012]` is the single code-comment rule. Comments
+  use sober, non-narrative, factual language; `What:`/`Why:`/`From:` labels
+  are optional; existing comments are not rewritten solely to change their
+  format. `[AG-CODE-001]` and `[AG-CODE-002]` are superseded by it, and
+  `doc/Agents-MD-Rules-Mapping.md` maps legacy rules 38-41 to it.
+
 - **`.github/PULL_REQUEST_TEMPLATE/create_and_publish_release.md`,
   `doc/release-checklist.md`**: redesigned per issue #460 Finding 5 --
   every checklist item now carries a stable `REL-*` ID (40 total),

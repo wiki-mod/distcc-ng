@@ -40,9 +40,9 @@ Dieses Mapping ordnet die bisherigen numerischen Regeln der neuen stabilen Rule-
 | 35 | `[AG-INT-003]` | Checks nicht abschwächen |
 | 36 | `[AG-INT-003]` | Fehler nicht unterdrücken |
 | 37 | `[AG-VAL-006]` | Verhaltensspezifische Validierung |
-| 38 | `[AG-CODE-001]` | Kommentarstandard |
-| 39 | `[AG-CODE-001]` | `Why:`-Semantik |
-| 40 | `[AG-CODE-001]` | What / Why / From |
+| 38 | `[AG-CODE-012]` | Kommentarstandard (vorher `[AG-CODE-001]`) |
+| 39 | `[AG-CODE-012]` | Begründungspflicht (vorher `[AG-CODE-001]`) |
+| 40 | `[AG-CODE-012]` | What / Why / From optional (vorher `[AG-CODE-001]`) |
 | 41 | `[AG-CODE-012]` | Fehlender Grund (vorher `[AG-CODE-002]`) |
 | 42 | `[AG-CODE-003]` | TODO / Placeholder |
 | 43 | `[AG-REL-001]` | Release Tag |
@@ -99,7 +99,7 @@ Dieses Mapping ordnet die bisherigen numerischen Regeln der neuen stabilen Rule-
 
 Die wichtigsten bewussten Zusammenführungen sind:
 
-- `38`, `39`, `40` -> `[AG-CODE-001]`
+- `38`, `39`, `40`, `41` -> `[AG-CODE-012]`
 - `31`, `35`, `36`, `66` -> `[AG-INT-003]`
 - `83`, `84`, `85` -> `[AG-LAW-005]`
 - `65`, `68` -> `[AG-LAW-004]`
