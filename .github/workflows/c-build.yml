@@ -114,8 +114,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     # What: Declares id-token/attestations alongside contents:read.
-    # Why: Needed for actions/attest-build-provenance below (Linux only
-    # for now); contents:read must be restated here or it's lost by
+    # Why: Needed for actions/attest-build-provenance below;
+    # contents:read must be restated here or it's lost by
     # declaring this block at all.
     # From: Issue #38, PR #39
     permissions:
@@ -199,7 +199,7 @@ jobs:
       - if: needs.changes.outputs.relevant == 'true'
         run: make check
       # What: Reruns AutogroupNicenessPrivilegeDrop_Case under sudo,
-      # Linux-only, rather than re-running the whole suite as root; fails
+      # rather than re-running the whole suite as root; fails
       # explicitly on NOTRUN or any unexpected result instead of trusting
       # the process exit code.
       # Why: The plain `make check` above always runs unprivileged, so
@@ -208,7 +208,7 @@ jobs:
       # future runner missing autogroup support would stay green while
       # providing zero real coverage.
       # From: Issue #264
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest'
+      - if: needs.changes.outputs.relevant == 'true'
         run: |
           set -o pipefail
           sudo make TESTNAME=AutogroupNicenessPrivilegeDrop_Case single-test 2>&1 | tee autogroup-test.log
@@ -219,18 +219,16 @@ jobs:
           grep -q "AutogroupNicenessPrivilegeDrop_Case OK" autogroup-test.log \
             || { echo "::error::AutogroupNicenessPrivilegeDrop_Case did not report OK or NOTRUN -- unexpected output, treating as a failure."; exit 1; }
       # What: Build-provenance attestation for the shipped binaries,
-      # Linux-only, skipped on the nightly schedule.
-      # Why: The OIDC-based attestation API is simplest to exercise from
-      # one runner OS rather than duplicating it per matrix leg; a
-      # scheduled run checks out current_dev while github.sha (what the
-      # attestation records) is master's tip, which would tie the
-      # attestation to the wrong commit.
+      # skipped on the nightly schedule.
+      # Why: A scheduled run checks out current_dev while github.sha
+      # (what the attestation records) is master's tip, which would tie
+      # the attestation to the wrong commit.
       # From: Issue #38, PR #39, Issue #81, PR #91
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest' && github.event_name != 'schedule'
+      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
         run: |
           mkdir -p /tmp/attest-subjects
           cp distcc distccd /tmp/attest-subjects/
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest' && github.event_name != 'schedule'
+      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: /tmp/attest-subjects/*
