@@ -349,7 +349,10 @@ int dcc_fix_debug_info(const char *path, const char *client_path,
   }
   client_path_plus_slashes[client_path_len] = '\0';
   rs_log_info("client_path_plus_slashes = %s", client_path_plus_slashes);
-  return update_debug_info_libelf(path, server_path, client_path_plus_slashes);
+  int ret = update_debug_info_libelf(path, server_path,
+                                     client_path_plus_slashes);
+  free(client_path_plus_slashes);
+  return ret;
 #endif
 }
 
