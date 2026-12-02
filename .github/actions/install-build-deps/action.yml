@@ -15,10 +15,7 @@ description: >-
 
 inputs:
   # What: The default apt list includes libelf-dev.
-  # Why: Without it, configure's --with-libelf probe silently falls back
-  #   to the pre-fix raw <elf.h> path, so make check's
-  #   GdbCompressedDebugInfo_Case would exercise the still-broken
-  #   behavior instead of the actual fix.
+  # Why: configure requires libelf on ELF platforms (Issue #671).
   # From: Issue #398, PR #487
   apt:
     description: >-

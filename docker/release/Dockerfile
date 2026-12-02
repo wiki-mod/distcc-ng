@@ -16,8 +16,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /src
 
 # What: Package list adds libelf-dev.
-# Why: Enables configure's --with-libelf probe; without it distccd
-#   silently keeps the pre-fix, compressed-debug-info bug.
+# Why: configure requires libelf on ELF platforms for the pump-mode
+#   debug-info rewrite.
 # From: Issue #398, PR #487
 #
 # What: Package list omits libpopt-dev.

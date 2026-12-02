@@ -2205,8 +2205,8 @@ class FixDebugInfoGnuCompressed_Case(SimpleDistCC_Case):
 class FixDebugInfoNonElf_Case(SimpleDistCC_Case):
     """dcc_fix_debug_info() must skip a non-ELF or truncated input cleanly --
     return 0 and leave the file untouched, never crash or corrupt it (issue
-    #398, deferred negative-test follow-up). Drives h_fix_debug_info directly;
-    needs no libelf, since the skip happens on both the libelf and raw paths."""
+    #398, deferred negative-test follow-up). Drives h_fix_debug_info directly
+    on the libelf path, the only implementation on ELF platforms."""
 
     def runtest(self):
         server = os.path.join(os.getcwd(), "srv_" + "s" * 40)

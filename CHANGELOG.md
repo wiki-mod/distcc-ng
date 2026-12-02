@@ -166,6 +166,19 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Changed
 
+- **`src/fix_debug_info.c`, `configure.ac`** (issue #671): libelf
+  (elfutils, providing `elf_compress`) is now required on every platform
+  with `<elf.h>` and is the only implementation of the pump-mode
+  debug-info path rewrite. The hand-written `<elf.h>` reader
+  (`FindElfSection()` and its helpers) is removed: it trusted the ELF
+  header and section offsets of the object file and read, and in one case
+  wrote, outside the mapped file on truncated or corrupted input (ASan:
+  heap-buffer-overflow in `FindElfSection()`), and it could not rewrite
+  compressed debug sections. `configure` now fails on an ELF platform
+  without libelf and rejects `--without-libelf` there. Every CI job,
+  Docker image and package recipe that runs `configure` on Linux installs
+  `libelf-dev` or `elfutils-dev`.
+
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the
   `distcc-ng-pump` Docker image, matching Debian's own real

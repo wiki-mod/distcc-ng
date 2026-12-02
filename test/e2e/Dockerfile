@@ -56,6 +56,7 @@ RUN apt-get update && \
       ca-certificates \
       cmake \
       git \
+      libelf-dev \
       libhiredis-dev \
       libpopt-dev \
       libseccomp-dev \

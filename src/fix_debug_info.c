@@ -54,16 +54,14 @@
  * for a string (@p search), and replace @p search with @p replace
  * in all null-terminated strings that contain @p search.
  *
- * What: Shared by both the raw <elf.h> path below and the HAVE_LIBELF
- * path -- decompression (where needed) always happens before this runs,
- * so this function itself never needs to know about ELF compression.
+ * What: Called by update_section_libelf() after any decompression, so
+ * this function itself never needs to know about ELF compression.
  * Why: The same-length constraint (assert(replace_len == search_len))
- * is what makes both paths safe: every byte offset and relocation into
- * this section stays valid, only the recompressed size (if any) can
- * change.
+ * keeps every byte offset and relocation into this section valid; only
+ * the recompressed size (if any) can change.
  * From: Issue #398
  */
-#if defined(HAVE_ELF_H) || defined(HAVE_LIBELF)
+#ifdef HAVE_LIBELF
 static int replace_string(void *base, size_t size,
                            const char *search, const char *replace) {
   char *start = (char *) base;
@@ -85,15 +83,12 @@ static int replace_string(void *base, size_t size,
   }
   return count;
 }
-#endif /* defined(HAVE_ELF_H) || defined(HAVE_LIBELF) */
 
-#ifdef HAVE_LIBELF
 /*
  * What: Finds a section by name via libelf's own section-header-string-
  * table lookup.
- * Why: gelf_* is class-independent (one code path for ELF32 and ELF64),
- * unlike FindElfSection() above, which explicitly duplicates its body
- * per class and warns future editors to keep the two copies consistent.
+ * Why: gelf_* is class-independent, so one code path serves ELF32 and
+ * ELF64.
  * From: Issue #398
  */
 static Elf_Scn *find_section_libelf(Elf *elf, const char *name) {
@@ -224,7 +219,7 @@ static int update_section_libelf(Elf *elf, const char *path,
 }
 
 /*
- * What: libelf equivalent of update_debug_info() above.
+ * What: Rewrites the debug sections of the ELF file at @p path via libelf.
  * Why: A single elf_update(ELF_C_WRITE) call lets libelf recompute the
  * whole section-header/offset layout itself, needed because a
  * recompressed section's size can differ from its original compressed
@@ -233,9 +228,8 @@ static int update_section_libelf(Elf *elf, const char *path,
  * Returns 0 on success or a non-fatal skip (an already-existing
  * elf_version(EV_CURRENT) call must precede any libelf use in this
  * process; done lazily here since this function may never be called).
- * Returns 1 if elf_update() itself failed, matching munmap_file()'s
- * existing precedent of failing the compile rather than trusting an
- * uncertain on-disk state after an attempted write-back.
+ * Returns 1 if elf_update() itself failed, failing the compile rather
+ * than trusting an uncertain on-disk state after an attempted write-back.
  * From: Issue #398
  */
 static int update_debug_info_libelf(const char *path, const char *search,
@@ -328,8 +322,10 @@ static int update_debug_info_libelf(const char *path, const char *search,
 int dcc_fix_debug_info(const char *path, const char *client_path,
                               const char *server_path)
 {
-#if !defined(HAVE_ELF_H) && !defined(HAVE_LIBELF)
-  rs_trace("no <elf.h> or libelf, so can't change %s to %s in debug info for %s",
+#ifndef HAVE_LIBELF
+  /* configure requires libelf wherever <elf.h> exists, so this branch is
+   * only built on platforms without ELF objects. */
+  rs_trace("no libelf, so can't change %s to %s in debug info for %s",
            server_path, client_path, path);
   return 0;
 #else
@@ -353,20 +349,7 @@ int dcc_fix_debug_info(const char *path, const char *client_path,
   }
   client_path_plus_slashes[client_path_len] = '\0';
   rs_log_info("client_path_plus_slashes = %s", client_path_plus_slashes);
-  /*
-   * What: Prefers the libelf path over the raw <elf.h> one when both are
-   * available.
-   * Why: libelf correctly handles a compressed (SHF_COMPRESSED) debug
-   * section via decompress/patch/recompress; the raw path silently finds
-   * zero occurrences on one instead (issue #398), so it is only the
-   * fallback for a toolchain without a libelf providing elf_compress.
-   * From: Issue #398
-   */
-#ifdef HAVE_LIBELF
   return update_debug_info_libelf(path, server_path, client_path_plus_slashes);
-#else
-  return update_debug_info(path, server_path, client_path_plus_slashes);
-#endif
 #endif
 }
 
