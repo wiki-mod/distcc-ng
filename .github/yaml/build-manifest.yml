@@ -14,9 +14,9 @@ base_images:
   # From: Issue #264, Issue #479, PR #544
   debian: "debian:trixie@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c"
   # What: OSS-Fuzz builder base of the ClusterFuzzLite image.
-  # Why: :v1 lineage; its old glibc matches the host check.
+  # Why: :ubuntu-20-04, not :v1; v1 now is 24.04, glibc too new.
   # From: Issue #267, Issue #479, PR #544
-  oss_fuzz_base_builder: "gcr.io/oss-fuzz-base/base-builder:v1@sha256:97c95b82b75d46f22d35fcc8f9d1d70e8bd410ba0f234b2575560e5f00749433"
+  oss_fuzz_base_builder: "gcr.io/oss-fuzz-base/base-builder:ubuntu-20-04@sha256:2de9ffe0357a6f5b533bb809e98193d148bc55e7e46c40bcbd1d44c5c07c4682"
   # What: ClusterFuzzLite build/run step images run by ci.sh.
   # Why: Pinned by digest along the v1 channel.
   # From: Issue #267, Issue #479, PR #544
