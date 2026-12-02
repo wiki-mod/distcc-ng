@@ -76,6 +76,11 @@ make RPM_OPT_FLAGS="$RPM_OPT_FLAGS" \
 %install
 rm -rf $RPM_BUILD_ROOT
 make DESTDIR=${RPM_BUILD_ROOT} PYTHON_INSTALL_RECORD=python_install_record install
+# brp-python-bytecompile (Fedora/RHEL) adds *.opt-1.pyc after %%install, so
+# setup.py's --record list cannot name them. List each __pycache__ directory
+# instead of its single files; %%files then takes whatever it holds.
+sed -i -e 's,/__pycache__/[^/]*\.pyc$,/__pycache__,' python_install_record
+sort -u -o python_install_record python_install_record
 # The remaining configuration files are installed here rather than by
 # 'make install' because their nature and their locations are too
 # system-specific.
