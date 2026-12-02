@@ -587,7 +587,7 @@ jobs:
   # What: Real distributed-compile validation across two containers (a
   # distccd server + a distcc client) over a bridge network, in both
   # plain and pump mode, checked byte-for-byte against a local-only
-  # compile. Linux/docker-only, so it's a standalone job, not a macOS leg.
+  # compile. Linux/docker-only, so it's a standalone job, not a matrix leg.
   # Why: make check already exercises a localhost daemon, but only this
   # proves a compile genuinely crosses the network rather than being
   # silently completed by distcc's local-fallback path.
