@@ -1,7 +1,7 @@
 # `src/filename.c` fails the default `-Werror` build with glibc 2.43 (`strrchr()` result stored in a non-`const` pointer)
 
 **Fork issue:** none filed
-**Fixed by:** branch [`dev/filename-const-strrchr`](https://github.com/wiki-mod/distcc-ng/tree/dev/filename-const-strrchr) (pull request not yet opened)
+**Fixed by:** [wiki-mod/distcc-ng#670](https://github.com/wiki-mod/distcc-ng/pull/670)
 **Upstream location:** `src/filename.c`, functions `dcc_find_basename()` and `dcc_output_from_source()`
 **Checked against upstream commit:** [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (`master`, checked 2026-12-01)
 **Searched upstream issues/PRs for:** `strrchr`, `discarded-qualifiers`, `glibc 2.43` — found nothing related.

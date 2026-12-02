@@ -84,6 +84,25 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`packaging/`**: `make rpm` / `make deb` work again with rpm 6.0
+  (Ubuntu 26.04, the current `ubuntu-latest` runner; Fedora 44), and a
+  failed `rpmbuild` now fails `make rpm`.
+  - `rpm.spec`: rpm 6.0.x expands `%setup` inside a comment into shell
+    code, which broke `%prep` with `can't cd to distcc-ng-3.6.6`. Every
+    literal `%` in a comment is now written as `%%`.
+  - `rpm.spec`: `configure` gets `--sbindir=%{_sbindir}`; Fedora 42+ sets
+    `%{_sbindir}` to `/usr/bin`, so `update-distcc-symlinks` was installed
+    where `%files` did not look.
+  - `rpm.spec`: the Python file list names each `__pycache__` directory
+    instead of its single `.pyc` files, so the `*.opt-1.pyc` files that
+    Fedora/RHEL `brp-python-bytecompile` adds after `%install` are packaged.
+  - `rpm.sh`: the EXIT trap ended with `exit $?` after `rm -rf`, so the
+    script always exited 0; it now keeps the original exit status, and
+    HUP/INT/TERM exit 1.
+  Verified in `fedora:44` (rpm 6.0.2): five rpms built, `dnf install`,
+  `rpm -V`, `pump` and a pump-mode compile all succeed. Upstream note:
+  `support-upstream/issue-rpm-build-failure-masked-and-pycache.md`.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
