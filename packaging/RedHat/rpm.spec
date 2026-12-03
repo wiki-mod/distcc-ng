@@ -52,6 +52,7 @@ faster than a local compile.
 ac_cv_func_sendfile=no ac_cv_header_sys_sendfile_h=no ./configure \
   --prefix=%{_prefix} \
   --bindir=%{_bindir} \
+  --sbindir=%{_sbindir} \
   --sysconfdir=%{_sysconfdir} \
   --datadir=%{_datadir} \
   --docdir=%{_docdir} \
@@ -65,6 +66,10 @@ make RPM_OPT_FLAGS="$RPM_OPT_FLAGS" \
 %install
 rm -rf $RPM_BUILD_ROOT
 make DESTDIR=${RPM_BUILD_ROOT} PYTHON_INSTALL_RECORD=python_install_record install
+# What: List each __pycache__ dir, not its single .pyc files.
+# Why: Fedora/RHEL bytecompile adds *.opt-1.pyc after install.
+sed -i -e 's,/__pycache__/[^/]*\.pyc$,/__pycache__,' python_install_record
+sort -u -o python_install_record python_install_record
 # What: Install the remaining system-specific config files.
 # Why: Their names and locations are too distro-specific.
 mkdir -p $RPM_BUILD_ROOT%{_sysconfdir}/logrotate.d

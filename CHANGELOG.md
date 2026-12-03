@@ -96,6 +96,24 @@ See `doc/release-versioning.md` for the full versioning and release process.
   and pass with `detect_leaks=1` after it. Upstream note:
   `support-upstream/issue-fix-debug-info-leaks.md`.
 
+- **`packaging/`** (PR #544): two more rpm build failures fixed, and a
+  failed `rpmbuild` now fails `make rpm`. The comment-macro part of the
+  rpm 6.0 `%prep` failure is the `rpm.spec` entry below.
+  - `rpm.spec`: `configure` gets `--sbindir=%{_sbindir}`; Fedora 42+ sets
+    `%{_sbindir}` to `/usr/bin`, so `update-distcc-symlinks` was installed
+    where `%files` did not look.
+  - `rpm.spec`: the Python file list names each `__pycache__` directory
+    instead of its single `.pyc` files, so the `*.opt-1.pyc` files that
+    Fedora/RHEL `brp-python-bytecompile` adds after `%install` are packaged.
+  - `rpm.sh`: the EXIT trap ended with `exit $?` after `rm -rf`, so the
+    script always exited 0; it now keeps the original exit status, and
+    HUP/INT/TERM exit 1.
+  CI: Package release run 46920824717 built the rpm and deb packages from
+  `dev/rpm-spec-comment-macros`. The `fedora:44` checks (five rpms,
+  `dnf install`, `rpm -V`, `pump`, a pump-mode compile) ran only locally
+  and are not `[AG-VAL-003]` evidence. Upstream note:
+  `support-upstream/issue-rpm-build-failure-masked-and-pycache.md`.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
