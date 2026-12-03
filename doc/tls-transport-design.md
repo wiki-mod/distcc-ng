@@ -265,12 +265,9 @@ The evaluation criteria include:
 - project license compatibility
 - supported platforms
 - supported compiler versions
-- POSIX and Windows portability required by the project
+- POSIX portability required by the project
 - Linux/glibc support
 - Alpine/musl support
-- FreeBSD support
-- macOS support
-- Cygwin support where required by the compatibility policy
 - configure/build-system integration
 - optional dependency behavior
 - static and dynamic linking implications
@@ -633,12 +630,11 @@ The final implementation must be evaluated against the repository's actual compa
 
 - Linux/glibc
 - Alpine/musl
-- FreeBSD
-- macOS
-- Cygwin
-- supported Windows environments
 - supported compiler versions
 - cross-compilation environments
+
+FreeBSD, macOS, Cygwin and Windows are not target platforms
+(`doc/compatibility-policy.md`).
 
 A successful Linux build is not sufficient evidence of TLS portability.
 

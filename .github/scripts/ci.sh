@@ -284,7 +284,7 @@ _ci_sot_scalar() {
 }
 
 # What: Print an optional SOT value; empty if absent.
-# Why: For per-entry keys only, e.g. opt_in or brew.
+# Why: For per-entry keys only, e.g. opt_in or ccache.
 # From: Issue #479, PR #544
 _ci_sot_optional() {
     local rc=0
@@ -875,19 +875,15 @@ ci_cmd_impact_hit() {
 # Why: One owner feeds strategy.matrix; opt-in excluded.
 # From: Issue #479
 ci_cmd_matrix() {
-    local v os rows="" apt brew variants oses opt_in
+    local v os rows="" apt variants oses opt_in
     variants="$(_ci_sot_children build_matrix.variants)" || return 2
     for v in ${variants}; do
         opt_in="$(_ci_sot_optional "build_matrix.variants.${v}.opt_in")" || return 2
         [ "${opt_in}" != "true" ] || continue
         apt="$(_ci_sot_scalar "build_matrix.variants.${v}.apt")" || return 2
-        brew="$(_ci_sot_optional "build_matrix.variants.${v}.brew")" || return 2
         oses="$(_ci_sot_list "build_matrix.variants.${v}.os")" || return 2
         for os in ${oses}; do
-            case "${os}" in
-                macos*) rows+="${v}"$'\x1f'"${os}"$'\x1f'brew$'\x1f'"${brew}"$'\n' ;;
-                *)      rows+="${v}"$'\x1f'"${os}"$'\x1f'apt$'\x1f'"${apt}"$'\n' ;;
-            esac
+            rows+="${v}"$'\x1f'"${os}"$'\x1f'apt$'\x1f'"${apt}"$'\n'
         done
     done
     # What: One jq turns every collected row into the matrix.
@@ -4395,24 +4391,13 @@ _ci_apt_attempt() {
     return 1
 }
 
-# What: brew install for a space-separated package list.
-# Why: macOS legs take their SOT brew list in one way.
-# From: Issue #479
-_ci_brew_install() {
-    local packages="${1:?package list required}"
-    local -a pkgs
-    read -ra pkgs <<< "${packages}"
-    brew install "${pkgs[@]}"
-}
-
-# What: Dispatch apt|brew|sot-apt dependency installation.
-# Why: One owner; workflows call this, never raw apt/brew.
+# What: Dispatch apt|sot-apt dependency installation.
+# Why: One owner; workflows call this, never raw apt.
 # From: Issue #479
 ci_cmd_install() {
-    local kind="${1:?apt, brew, or sot-apt required}" arg="${2:?argument required}"
+    local kind="${1:?apt or sot-apt required}" arg="${2:?argument required}"
     case "${kind}" in
         apt)     _ci_apt_install "${arg}" ;;
-        brew)    _ci_brew_install "${arg}" ;;
         sot-apt)
             local pkgs
             pkgs="$(_ci_sot_scalar "${arg}")" || return 2
@@ -5057,17 +5042,14 @@ ci_cmd_clusterfuzzlite_run() {
     return "${rc}"
 }
 
-# What: Print the python the build uses: 3.13 if present.
-# Why: make check fails on brew's newer python (da6d609).
+# What: Print the path of the python3 the build uses.
+# Why: configure and make check need one known interpreter.
 # From: Issue #479, PR #544
 _ci_python() {
-    if command -v python3.13; then
-        return 0
-    fi
     if command -v python3; then
         return 0
     fi
-    ci_log "[CI-ERROR-BUILD-0006]" "neither python3.13 nor python3 is installed"
+    ci_log "[CI-ERROR-BUILD-0006]" "python3 is not installed"
     return 1
 }
 

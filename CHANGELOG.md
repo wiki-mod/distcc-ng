@@ -311,6 +311,15 @@ See `doc/release-versioning.md` for the full versioning and release process.
   results were checked only locally and are not verification evidence
   under `[AG-VAL-003]`.
 
+- **`.github/yaml/build-manifest.yml`, `.github/scripts/ci.sh`,
+  `.github/workflows/{validate,nightly}.yml`** (PR #544): the macOS leg of
+  the `default` build variant, its Homebrew package list and the `brew`
+  install path are removed; macOS is not a target platform (maintainer
+  decision). `ci.sh` builds with `python3` instead of preferring
+  `python3.13`, which only existed for Homebrew's newer Python on macOS.
+  `doc/compatibility-policy.md` lists FreeBSD, Cygwin, Windows and macOS as
+  non-target platforms, and REL-COMPAT-02 covers Linux only.
+
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the
   `distcc-ng-pump` Docker image, matching Debian's own real

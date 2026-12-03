@@ -46,14 +46,9 @@ jobs:
     steps:
       - run: curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/raw/current_dev/.github/scripts/ci.sh" | bash -s -- checkout 1 current_dev
       - run: bash .github/scripts/ci.sh harden start
-      - if: runner.os == 'Linux'
-        env:
+      - env:
           APT_PACKAGES: ${{ matrix.apt }}
         run: bash .github/scripts/ci.sh install apt "${APT_PACKAGES}"
-      - if: runner.os == 'macOS' && matrix.brew != ''
-        env:
-          BREW_PACKAGES: ${{ matrix.brew }}
-        run: bash .github/scripts/ci.sh install brew "${BREW_PACKAGES}"
       - id: cache
         env:
           VARIANT: ${{ matrix.variant }}

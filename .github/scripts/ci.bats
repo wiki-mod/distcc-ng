@@ -1303,12 +1303,12 @@ EOF
 # From: Issue #479, PR #544
 @test "matrix expands variant x os and excludes opt-in variants" {
     echo "case: matrix expands variant x os and excludes opt-in variants"
-    _fixture_manifest 'build_matrix:' '  variants:' '    a:' '      apt: "p"' '      brew: "q"' \
-        '      os: [ubuntu-latest, macos-latest]' '    b:' '      apt: "r"' '      opt_in: true' \
+    _fixture_manifest 'build_matrix:' '  variants:' '    a:' '      apt: "p"' \
+        '      os: [ubuntu-latest, ubuntu-24.04]' '    b:' '      apt: "r"' '      opt_in: true' \
         '      os: [ubuntu-latest]'
     run ci_cmd_matrix
     [ "${status}" -eq 0 ]
-    [ "${output}" = '{"include":[{"variant":"a","os":"ubuntu-latest","apt":"p"},{"variant":"a","os":"macos-latest","brew":"q"}]}' ]
+    [ "${output}" = '{"include":[{"variant":"a","os":"ubuntu-latest","apt":"p"},{"variant":"a","os":"ubuntu-24.04","apt":"p"}]}' ]
     echo "case: both matrices stay valid JSON for any SOT value"
     _fixture_manifest 'build_matrix:' '  variants:' '    a:' '      apt: "p\q"' '      os: [ubuntu-latest]' \
         'release:' '  container:' '    variants:' '      plain: "p"' '    platforms:' '      amd64:' \
@@ -3362,10 +3362,10 @@ _fake_osv() {
     [[ "${output}" == *"CI-ERROR-VERIFY-0004"* ]]
 }
 
-# What: verify all with in-image checks failing; then brew.
+# What: verify all with the in-image checks failing.
 # Why: Redis must still run so one failure hides no other.
 # From: Issue #285, Issue #479, PR #544
-@test "verify all runs every check; brew installs the list" {
+@test "verify all runs every check" {
     echo "case: verify all still runs the Redis check after the in-image checks failed"
     _fail _ci_verify_in_image 1
     # What: Stub the Redis check to report that it ran.
@@ -3374,14 +3374,6 @@ _fake_osv() {
     run _ci_verify_all img net
     [ "${status}" -eq 1 ]
     [[ "${output}" == *"redis ran"* ]]
-    echo "case: brew install installs the list and fails closed"
-    _echoes brew
-    run _ci_brew_install "a b"
-    [ "${status}" -eq 0 ]
-    [ "${output}" = "brew install a b" ]
-    _fail brew 1 "no formula"
-    run _ci_brew_install "a b"
-    [ "${status}" -eq 1 ]
 }
 
 # What: A 4 MB SARIF through gh; 5xx, empty and 4xx answers.

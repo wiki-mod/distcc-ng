@@ -52,7 +52,7 @@ input that does not forward a `${{ steps.<id>.outputs.<name> }}` value.
 decision (cache path, key and restore keys; artifact name, files and
 retention) comes from a `ci.sh` step output. All other shared logic,
 including PR labeling, project-board add, standing-issue reporting,
-apt/brew install, GHCR login, and Harden Runner, lives in `ci.sh`. PR
+apt install, GHCR login, and Harden Runner, lives in `ci.sh`. PR
 path labels are SOT data (`labels`, matched like `impact_classes`, with
 an optional `exclude` list).
 
