@@ -1,10 +1,10 @@
 # `dcc_fix_debug_info()` silently fails to rewrite compressed ELF debug sections
 
-**Fork issue:** [wiki-mod/distcc-ng#398](https://github.com/wiki-mod/distcc-ng/issues/398)
-**Fixed by:** [wiki-mod/distcc-ng#487](https://github.com/wiki-mod/distcc-ng/pull/487) (`SHF_COMPRESSED`) and [wiki-mod/distcc-ng#526](https://github.com/wiki-mod/distcc-ng/pull/526) (legacy GNU `.zdebug_*`)
-**Upstream location:** `src/fix_debug_info.c`, functions `update_section`/`replace_string`/`update_debug_info`/`dcc_fix_debug_info`
-**Checked against upstream commit:** [`1ff5357c`](https://github.com/distcc/distcc/commit/1ff5357cb2dd570501d07114aceb90260059ad3f) (`master`, checked 2026-08-14) for the `SHF_COMPRESSED` case; re-confirmed still unfixed on `master` [`8d569d1`](https://github.com/distcc/distcc/commit/8d569d1) (checked 2026-09-07) for the GNU `.zdebug_*` case -- upstream's `update_debug_info()` walks only `.debug_info`/`.debug_str`/`.debug_line_str` (no `.zdebug_*` names) and has no `SHF_COMPRESSED`, `elf_compress`, or `elf_compress_gnu` handling anywhere.
-**Searched upstream issues/PRs for:** `SHF_COMPRESSED compressed debug`, `fix_debug_info compressed`, `compressed debug section`, `gz=zlib gdb`, `elf_compress`, `compress-debug-sections`, `zdebug` -- no matching report or fix attempt found, open or closed.
+**Fork issue:** [wiki-mod/distcc-ng#398](https://github.com/wiki-mod/distcc-ng/issues/398), [wiki-mod/distcc-ng#671](https://github.com/wiki-mod/distcc-ng/issues/671) (unchecked offsets in the raw reader)
+**Fixed by:** [wiki-mod/distcc-ng#487](https://github.com/wiki-mod/distcc-ng/pull/487) (`SHF_COMPRESSED`) and [wiki-mod/distcc-ng#526](https://github.com/wiki-mod/distcc-ng/pull/526) (legacy GNU `.zdebug_*`); raw reader removed on branch [`dev/issue671_libelf-single-owner`](https://github.com/wiki-mod/distcc-ng/tree/dev/issue671_libelf-single-owner) (pull request not yet opened)
+**Upstream location:** `src/fix_debug_info.c`, functions `FindElfSection`/`update_section`/`replace_string`/`update_debug_info`/`dcc_fix_debug_info`
+**Checked against upstream commit:** [`1ff5357c`](https://github.com/distcc/distcc/commit/1ff5357cb2dd570501d07114aceb90260059ad3f) (`master`, checked 2026-08-14) for the `SHF_COMPRESSED` case; re-confirmed still unfixed on `master` [`8d569d1`](https://github.com/distcc/distcc/commit/8d569d1) (checked 2026-09-07) for the GNU `.zdebug_*` case -- upstream's `update_debug_info()` walks only `.debug_info`/`.debug_str`/`.debug_line_str` (no `.zdebug_*` names) and has no `SHF_COMPRESSED`, `elf_compress`, or `elf_compress_gnu` handling anywhere. Re-confirmed on `master` [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (checked 2026-12-02) for the unchecked offsets in `FindElfSection()`: upstream's function is identical to this fork's pre-#671 copy apart from one comment.
+**Searched upstream issues/PRs for:** `SHF_COMPRESSED compressed debug`, `fix_debug_info compressed`, `compressed debug section`, `gz=zlib gdb`, `elf_compress`, `compress-debug-sections`, `zdebug` -- no matching report or fix attempt found, open or closed. For the unchecked offsets: `FindElfSection`, `fix_debug_info` -- only distcc/distcc#8 and distcc/distcc#12 (old build failures), nothing about bounds checks.
 
 ## The problem
 
@@ -42,6 +42,31 @@ Upstream is doubly blind to it: `update_debug_info()` never lists any
 `.zdebug_*` name, and even if it did, the raw scan would still see
 compressed bytes. The same silent no-rewrite results.
 
+### Unchecked ELF header and section offsets (fork issue #671)
+
+`FindElfSection()` parses the ELF header and section table by hand and
+trusts every offset and size it reads from the file:
+
+1. `e_ident[EI_CLASS]` and `e_ident[EI_DATA]` are read after only
+   `SELFMAG` (4) bytes are known to exist.
+2. `e_shoff` and `e_shstrndx` are read before the
+   `elf_size < sizeof(*elf_header)` check, in both the ELF32 and the ELF64
+   branch.
+3. `e_shstrndx` is not checked against the section count.
+4. The section count (`e_shnum`, or `sections[0].sh_size`) is not checked
+   against the file size.
+5. `string_section->sh_offset + sh_name` is not checked, and `strcmp()`
+   reads the name without a bound.
+6. `sh_offset` and `sh_size` of the matched section are not checked
+   against the file size; `update_section()` then passes that range to
+   `replace_string()`, which **writes** into it with `memcpy()`.
+7. The 64-bit `sh_size` is stored in an `int`.
+
+The input is the object file the server's own compiler just wrote, so a
+malformed file does not occur with a working compiler; a truncated or
+corrupted object makes `distccd` read, and in case 6 write, outside the
+mapped file.
+
 ## Upstream code (unchanged as of the commit above, upstream)
 
 ```c
@@ -70,6 +95,24 @@ static int replace_string(void *base, size_t size,
 
 No check anywhere in `update_section()`/`FindElfSection()` for the
 section's `sh_flags & SHF_COMPRESSED` bit before running this scan.
+
+`src/fix_debug_info.c:177-188` (`FindElfSection()`, ELF64 branch; the
+ELF32 branch at `:129-140` has the same order):
+
+```c
+  } else if (elf32_header->e_ident[EI_CLASS] == ELFCLASS64) {
+    /* The double cast below avoids warnings with -Wcast-align. */
+    const Elf64_Ehdr *elf_header = (const Elf64_Ehdr *) (const void *) elf_base;
+    const Elf64_Shdr *sections =
+        (const Elf64_Shdr *) (const void *) (elf_base + elf_header->e_shoff);
+    const Elf64_Shdr *string_section = sections + elf_header->e_shstrndx;
+    const Elf64_Shdr *desired_section = NULL;
+
+    if (elf_size < (off_t) sizeof(*elf_header)) {
+      rs_trace("object file is too small for ELF header; maybe got truncated?");
+      return 0;
+    }
+```
 
 ## Fixed code (changed code as of the commit from distcc-ng fork)
 
@@ -113,10 +156,16 @@ but never called).
 
 `configure.ac` gains a `--with-libelf` probe (`PKG_CHECK_MODULES` plus a
 real `AC_CHECK_FUNCS([elf_compress elf_compress_gnu])` probe, not an
-assumed minimum elfutils version) with graceful degradation to the
-existing raw path -- never a hard configure failure -- when a new-enough
-`libelf` isn't present, matching this fork's existing optional-dependency
-pattern for `zstd`/`libseccomp`.
+assumed minimum elfutils version).
+
+Issue #671 makes libelf the only implementation: `FindElfSection()`,
+`update_section()`, `mmap_file()`, `munmap_file()` and
+`update_debug_info()` are removed, and `configure` fails on any platform
+that has `<elf.h>` but no libelf providing `elf_compress`
+(`--without-libelf` is rejected there). libelf validates the header,
+section table, string table and section ranges itself, so the unchecked
+offsets above no longer exist in this fork. Platforms without `<elf.h>`
+keep the existing no-op.
 
 ## Empirical verification
 
@@ -131,9 +180,7 @@ and the resulting object still links and runs correctly. Also verified
 end-to-end through the real `distcc`/`distccd` pump-mode pipeline via a
 new `GdbCompressedDebugInfo_Case` test (`test/testdistcc.py`, forces
 `-gz=zlib` on `Gdb_Case`'s existing compile-link-gdb-verify flow): passes
-with the fix, and confirmed `--without-libelf` still builds and links
-cleanly with the prior (raw-path, unfixed-for-compression) behavior
-unchanged.
+with the fix.
 
 For the GNU `.zdebug_*` variant (PR #526): built `h_fix_debug_info` from
 the unfixed and fixed trees against a fixture whose `DW_AT_comp_dir` lands
@@ -145,5 +192,29 @@ fixed code rewrites it, the section stays `.zdebug_info`, and the object
 relinks and runs. Covered end-to-end by a new `FixDebugInfoGnuCompressed_Case` (`test/testdistcc.py`), which skips
 where the toolchain emits no `.zdebug_*` section so it never passes
 vacuously; the plain and `SHF_COMPRESSED` `Gdb_Case`s still pass unchanged.
+
+For the unchecked offsets (#671): inside
+`ghcr.io/wiki-mod/distcc-ng-buildtools@sha256:2fe8e8005e36207026f37067be1ec9535fa7d042e3fe145ac8f9f3ac4dd5913c`
+(Debian 13, `libelf-dev` 0.192-4), `h_fix_debug_info` was built with
+`-fsanitize=address,undefined -fno-sanitize-recover=all` from this fork's
+pre-#671 source, once with libelf and once with `--without-libelf` (raw
+reader). It was run on a real `gcc -g` object, uncompressed and
+`-gz=zlib`, plus 18 malformed variants of each: truncated to
+0/4/5/16/48/63/64/100 bytes or half its length, `e_shoff` beyond the file
+or near 2^64, `e_shstrndx` out of range, `e_shnum` = 0xFEFF,
+`.debug_str` `sh_offset` beyond the file or near 2^64, `.debug_str`
+`sh_size` beyond the file, string-table `sh_offset` beyond the file, and
+`.debug_str` `sh_name` = 0x7FFFFFF0.
+
+| Build | Malformed inputs | Sanitizer findings |
+|---|---|---|
+| raw reader (`--without-libelf`) | 36 | 22 (heap-buffer-overflow or SEGV) |
+| libelf | 36 | 0 |
+
+The same overflow also fails this fork's CI sanitizer job on the raw
+reader: C build run
+[46691338752](https://github.com/wiki-mod/distcc-ng/actions/runs/46691338752),
+`SUMMARY: AddressSanitizer: heap-buffer-overflow src/fix_debug_info.c:200 in FindElfSection`,
+triggered by `FixDebugInfoNonElf_Case`'s 48-byte truncated ELF64 object.
 
 Full details: [wiki-mod/distcc-ng#398](https://github.com/wiki-mod/distcc-ng/issues/398).

@@ -2127,7 +2127,7 @@ class FixDebugInfoGnuCompressed_Case(SimpleDistCC_Case):
 class FixDebugInfoNonElf_Case(SimpleDistCC_Case):
 
     # What: Run h_fix_debug_info on a text file and a cut ELF.
-    # Why: Needs no libelf; both paths share the skip.
+    # Why: Uses the libelf path, the only one on ELF hosts.
     def runtest(self):
         server = os.path.join(os.getcwd(), "srv_" + "s" * 40)
         client = os.path.join(os.getcwd(), "cl")
@@ -2158,7 +2158,7 @@ class FixDebugInfoNonElf_Case(SimpleDistCC_Case):
         self.runcmd("h_fix_debug_info trunc.o %s %s" % (client, server))
 
 # What: The libelf rewrite also handles compressed ELF32.
-# Why: gelf is class-independent; the raw path is not.
+# Why: The only rewrite must handle ELF32 as well as ELF64.
 # From: Issue #398
 class FixDebugInfoElf32Compressed_Case(SimpleDistCC_Case):
 

@@ -1631,14 +1631,14 @@ _ci_workload_fuzz_build() {
         # From: Issue #267
         "${CXX}" "${cxxflags[@]}" -Isrc -Ilzo -DHAVE_CONFIG_H -x c "${t}" -x none "${objs[@]}" \
             -o "${OUT}/$(basename "${t}" .c)" -Wl,-rpath,"\$ORIGIN" "${engine[@]}" "${libs[@]}" || return 1
-        # What: Ship only libavahi/libpopt next to the target.
+        # What: Ship only libavahi/libpopt/libelf with the target.
         # Why: The run image lacks them; a copied glibc crashes it.
-        # From: Issue #267
+        # From: Issue #267, PR #673
         raw="$(ldd "${OUT}/$(basename "${t}" .c)")" || return 1
         _ci_mapfile deps awk "/=>/ {print \$3} !/=>/ {if (\$1 ~ /^\//) print \$1}" <<< "${raw}" || return 1
         for lib in "${deps[@]}"; do
             case "$(basename "${lib}")" in
-                libavahi-*|libpopt.*) cp -L "${lib}" "${OUT}/" || return 1 ;;
+                libavahi-*|libpopt.*|libelf.*|libelf-*) cp -L "${lib}" "${OUT}/" || return 1 ;;
             esac
         done
     done

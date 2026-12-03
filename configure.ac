@@ -367,15 +367,18 @@ AC_CHECK_HEADERS([float.h mcheck.h alloca.h sys/mman.h sys/loadavg.h])
 AC_CHECK_HEADERS([elf.h])
 AC_CHECK_HEADERS([fnmatch.h])
 
-dnl What: --with-libelf enables a libelf-based fix for compressed ELF
-dnl   debug-info sections in dcc_fix_debug_info() (src/fix_debug_info.c).
-dnl Why: Optional, matching zstd/seccomp above -- a toolchain without
-dnl   libelf falls back to today's raw <elf.h> behavior, not a failure.
-dnl From: Issue #398
+dnl What: libelf is required wherever <elf.h> exists; it is the only
+dnl   implementation of dcc_fix_debug_info() (src/fix_debug_info.c).
+dnl Why: The pump-mode debug-path rewrite has no other implementation,
+dnl   so an ELF build without libelf would silently lose it.
+dnl From: Issue #671
 AC_ARG_WITH(libelf,
-        AS_HELP_STRING([--with-libelf], [correctly rewrite compressed ELF debug-info sections via libelf (elfutils)]))
+        AS_HELP_STRING([--with-libelf], [rewrite ELF debug-info paths via libelf (elfutils); required on ELF platforms]))
 
 HAVE_LIBELF=
+if test x"$ac_cv_header_elf_h" = xyes && test x"$with_libelf" = xno; then
+    AC_MSG_ERROR([--without-libelf is not supported on ELF platforms: libelf (elfutils) is required for the pump-mode debug-info rewrite])
+fi
 if test x"$with_libelf" != xno; then
     PKG_CHECK_MODULES([LIBELF], [libelf],
                       [have_libelf_pkg=yes],
@@ -395,19 +398,18 @@ if test x"$with_libelf" != xno; then
         LIBS="$save_LIBS"
     fi
 
-    dnl What: Three outcomes -- fix enabled, hard error, or a graceful
-    dnl   degrade notice.
-    dnl Why: --with-libelf=yes must fail loudly if unmet; unset must not.
-    dnl From: Issue #398
+    dnl What: Three outcomes -- rewrite enabled, hard error, or a notice.
+    dnl Why: Only a platform without <elf.h> may build without libelf.
+    dnl From: Issue #671
     if test x"$have_libelf_pkg" = xyes; then
         AC_DEFINE([HAVE_LIBELF], [1], [Define to 1 if a libelf providing elf_compress is available for the compressed-ELF debug-info fix.])
         CFLAGS="$CFLAGS $LIBELF_CFLAGS"
         LIBS="$LIBS $LIBELF_LIBS"
         HAVE_LIBELF=1
-    elif test x"$with_libelf" = xyes; then
-        AC_MSG_ERROR([Cannot find a libelf providing elf_compress (elfutils)])
+    elif test x"$with_libelf" = xyes || test x"$ac_cv_header_elf_h" = xyes; then
+        AC_MSG_ERROR([Cannot find a libelf providing elf_compress (elfutils); install libelf-dev (Debian/Ubuntu), elfutils-libelf-devel (Fedora/RHEL) or elfutils-dev (Alpine)])
     else
-        AC_MSG_NOTICE([libelf with elf_compress not found -- compressed ELF debug-info sections will not be rewritten, see issue 398])
+        AC_MSG_NOTICE([no <elf.h> and no libelf -- not an ELF platform, debug-info paths are not rewritten])
     fi
 fi
 AC_SUBST(HAVE_LIBELF)

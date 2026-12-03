@@ -131,7 +131,11 @@ criterion `OSPS-DO-06.01`).
   are detected at `./configure` time via `configure.ac`'s `PKG_CHECK_MODULES`
   calls against whatever the build host already provides, per the
   compatibility policy above (optional where possible, a documented
-  minimum version otherwise). There is no package-manager-native manifest
+  minimum version otherwise). `libelf` (elfutils, providing
+  `elf_compress`) is the exception: it is a hard requirement on every
+  platform that has `<elf.h>`, because it is the only implementation of the
+  pump-mode debug-info path rewrite in `dcc_fix_debug_info()`
+  (maintainer decision, issue #671). There is no package-manager-native manifest
   format for autoconf/C dependencies of this kind, so there is nothing for
   an automated dependency-update tool to act on here; version floors are
   reviewed manually as part of normal `configure.ac` changes.
