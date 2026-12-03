@@ -31,7 +31,40 @@ For more information, see the file README.comfychair.
 To run a test suite based on ComfyChair, just run it as a program.
 """
 
-import sys, os, re, shutil
+import sys, os, re, shutil, tempfile
+
+
+# The per-process scratch root shared by every test of one run.
+_run_root = None
+
+
+def run_root():
+    """Return this run's scratch root, creating it on first use.
+
+    mkdtemp() makes a fresh, uniquely named directory under _testtmp, so two
+    test runs started from the same directory never share or delete each
+    other's test directories.
+    """
+    global _run_root
+    if _run_root is None:
+        base = os.path.join(os.getcwd(), '_testtmp')
+        os.makedirs(base, exist_ok=True)
+        _run_root = tempfile.mkdtemp(prefix='run-', dir=base)
+    return _run_root
+
+
+def _finish_run_root(ret):
+    """Remove this run's scratch root after a passing run, keep it otherwise.
+
+    The files of failed tests stay on disk so the failure can be inspected;
+    their location is printed.
+    """
+    if _run_root is None:
+        return
+    if ret == 0:
+        shutil.rmtree(_run_root, ignore_errors=True)
+    else:
+        print("test files of this run kept in %s" % _run_root)
 
 
 class TestCase:
@@ -57,13 +90,16 @@ class TestCase:
     def _enter_rundir(self):
         self.basedir = os.getcwd()
         self.add_cleanup(self._restore_directory)
-        self.rundir = os.path.join(self.basedir,
-                                   '_testtmp', 
+        self.rundir = os.path.join(self.rundir_parent(),
                                    self.__class__.__name__)
         self.tmpdir = os.path.join(self.rundir, 'tmp')
         shutil.rmtree(self.rundir, ignore_errors=1)
         os.makedirs(self.tmpdir)
         os.chdir(self.rundir)
+
+    def rundir_parent(self):
+        """Return the directory that holds this test's own directory."""
+        return run_root()
 
     def _restore_directory(self):
         os.chdir(self.basedir)
@@ -390,6 +426,7 @@ def runtests(test_list, verbose = 0, debugger = None):
         except KeyboardInterrupt:
             ret = 2
             break
+    _finish_run_root(ret)
     return ret
 
 

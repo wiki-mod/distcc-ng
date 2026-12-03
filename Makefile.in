@@ -996,8 +996,9 @@ installcheck:
 # (which may be set in the /etc/distcc/clients.allow file)
 # do not include 127.0.0.1.
 daemon-installcheck:
-	mkdir -p _testtmp/daemon-installcheck && \
-	    cd _testtmp/daemon-installcheck && \
+	mkdir -p _testtmp && \
+	    dir=`mktemp -d _testtmp/daemon-installcheck.XXXXXX` && \
+	    cd "$$dir" && \
 	    echo '#include <stdio.h>' > hello.c && \
 	    echo 'int main(void) { puts("hello world"); return 0; }' >> hello.c && \
 	    rm -f hello.o && \
@@ -1006,7 +1007,8 @@ daemon-installcheck:
 	    rm -f hello.o && \
 	    DISTCC_POTENTIAL_HOSTS=127.0.0.1 DISTCC_FALLBACK=0 \
 	        pump distcc $(CC) $(CFLAGS) -c hello.c -o hello.o && \
-	    test -f hello.o
+	    test -f hello.o && \
+	    cd ../.. && rm -rf "$$dir"
 
 
 ######################################################################
