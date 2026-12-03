@@ -197,10 +197,11 @@ See `doc/release-versioning.md` for the full versioning and release process.
   rpm and deb only the server package depends on it (the client does not
   link libelf); the apk has no server subpackage, so its main package
   does.
-  Checked 2026-12-02: rpm in Package release run 46920824717 and deb via
-  `make deb` in `debian:trixie`, both built from
-  `dev/rpm-spec-comment-macros` (libelf detected and linked there); apk
-  with `abuild` on Alpine 3.22 from this branch.
+  CI evidence: rpm in Package release run 46920824717, built from
+  `dev/rpm-spec-comment-macros` (libelf detected and linked there). The
+  deb (`make deb` in `debian:trixie`) and apk (`abuild` on Alpine 3.22)
+  results were checked only locally and are not verification evidence
+  under `[AG-VAL-003]`.
 
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the
