@@ -130,15 +130,13 @@ $CXX $CXXFLAGS -Isrc -Ilzo -DHAVE_CONFIG_H \
 # environment. Only $OUT itself carries over between build and run.
 #
 # Only copy libavahi*/libpopt*/libelf* -- distcc-ng's own non-universal
-# dependencies -- NOT every library ldd reports. Confirmed
-# live the hard way: an earlier version of this script copied every
-# shared library ldd listed, including glibc/system-core ones (libc.so.6,
-# ld-linux-x86-64.so.2, libgcc_s.so.1, etc.) -- the run environment then
-# preferred this build environment's own libc.so.6 (via -rpath,$ORIGIN)
-# over its own matching one, and crashed immediately with "undefined
-# symbol: _dl_audit_symbind_alt, version GLIBC_PRIVATE" (a glibc/ld.so
-# version mismatch). glibc/kernel-adjacent libraries must come from the
-# run environment itself, never be shadowed by a copied one.
+# dependencies -- NOT every library ldd reports. A copied glibc or
+# system-core library (libc.so.6, ld-linux-x86-64.so.2, libgcc_s.so.1,
+# etc.) is preferred via -rpath,$ORIGIN over the run environment's own
+# matching one and fails with "undefined symbol: _dl_audit_symbind_alt,
+# version GLIBC_PRIVATE" (a glibc/ld.so version mismatch). glibc/kernel-
+# adjacent libraries must come from the run environment itself, never be
+# shadowed by a copied one.
 for lib in $(ldd "$OUT/fuzz_rpc_argv" | awk '/=>/{print $3} !/=>/{if ($1 ~ /^\//) print $1}'); do
     case "$(basename "$lib")" in
         libavahi-*|libpopt.*|libelf.*|libelf-*) ;;
