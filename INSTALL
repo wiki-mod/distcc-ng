@@ -14,7 +14,7 @@ QUICK SUMMARY
 
 0. Install prerequisites.  For example, on Debian or Ubuntu, you could use
 
-      sudo apt-get install gcc make python3 python3-dev python3-setuptools autoconf pkg-config libpopt-dev
+      sudo apt-get install gcc make python3 python3-dev python3-setuptools autoconf pkg-config libpopt-dev libelf-dev
 
 1. Build and install
 

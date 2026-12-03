@@ -662,7 +662,7 @@ For Docker verification, `--init` SHOULD be used.
 **Pass criteria:** The test terminates and no persistent reparented `distccd` zombie remains.
 **References:** Release 3.6.3-NG verification, 2026-07-30, and `VER-CLEANUP-03`.
 ### **VER-CONTAINER-09** Compressed ELF debug-section limitation
-**Type:** Implementation limitation fixed in the libelf path (#487, #526); retained only in the raw fallback path built without libelf. Required verification interpretation.
+**Type:** Implementation limitation fixed in the libelf path (#487, #526). Since #671 libelf is required on ELF platforms and the raw fallback path is removed. Required verification interpretation.
 **Affected behavior:** `Gdb_Case`, `GdbOpt1_Case`, `GdbOpt2_Case`, and `GdbOpt3_Case` in pump mode when the toolchain emits compressed ELF debug sections.
 **Implementation facts:**
 1. `src/fix_debug_info.c`'s `dcc_fix_debug_info()` rewrites the server-side compilation directory embedded in DWARF debug information to the client-side directory.
@@ -702,9 +702,9 @@ For Docker verification, `--init` SHOULD be used.
 35. This behavior is unrelated to the repository's network-level zstd compression work in Issue #101 and uses a different code path.
 36. The defect was independently isolated by building the `TEST` main in `src/fix_debug_info.c` and calling `dcc_fix_debug_info()` directly on a real object with a known compilation directory.
 37. The standalone test reproduced the failure, localizing the problem to the raw-byte rewrite design rather than another `distccd` pipeline stage.
-38. The issue was recorded as not yet fixed when the source checklist was written; it has since been fixed. With `HAVE_LIBELF`, `dcc_fix_debug_info()` decompresses the affected section before the rewrite and recompresses after (#487 for `SHF_COMPRESSED`, #526 for GNU-compressed `.zdebug_*` via `elf_compress_gnu()`). Only the raw fallback path built without libelf retains the limitation.
+38. The issue was recorded as not yet fixed when the source checklist was written; it has since been fixed. With `HAVE_LIBELF`, `dcc_fix_debug_info()` decompresses the affected section before the rewrite and recompresses after (#487 for `SHF_COMPRESSED`, #526 for GNU-compressed `.zdebug_*` via `elf_compress_gnu()`). The raw fallback path that retained the limitation was removed in #671; `configure` now fails on an ELF platform without libelf.
 **Verification requirement:** Any test claiming this path works across toolchains MUST include a path length and toolchain capable of exercising the compressed-section case. A short-path smoke test MUST NOT be treated as sufficient.
-**References:** Issue #398, Issue #101, PR #487, PR #526.
+**References:** Issue #398, Issue #101, Issue #671, PR #487, PR #526.
 ### **VER-CONTAINER-10** Pump-mode coverage must be proven explicitly
 **Applies when:** Pump behavior or a pump-sensitive test is relevant.
 **Known behavior:** A local `make check` inside the buildtools container can fail before `pump-maintainer-check` on hosts affected by `VER-CONTAINER-06`.

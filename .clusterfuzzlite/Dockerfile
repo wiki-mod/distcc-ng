@@ -43,6 +43,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libpopt-dev \
       libavahi-client-dev \
       libzstd-dev \
+      libelf-dev \
       libseccomp-dev \
       python3-dev \
       python3-setuptools \

@@ -67,6 +67,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       python3-setuptools \
       libzstd-dev \
       libseccomp-dev \
+      libelf-dev \
       # --- Samba's own waf-based build toolchain (client role only -- see
       #     the Dockerfile-level comment above). Reused verbatim from
       #     docker/verify/Dockerfile's own Samba-sizing research (issue
