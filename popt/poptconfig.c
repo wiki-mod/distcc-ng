@@ -276,11 +276,14 @@ static int poptConfigLine(poptContext con, char * line)
 
 	/* Append remaining text to the interpolated file option text. */
 	if (*se != '\0') {
-	    size_t nse = strlen(se) + 1;
-	    if ((b = realloc(b, (nb + nse))) == NULL)	/* XXX can't happen */
+	    char * t = NULL;
+	    /* What: Append " se" to the file text; abort on ENOMEM
+	       Why: Bounded formatting; old b stays freeable at exit */
+	    if (POPT_asprintf(&t, "%s %s", b, se) < 0 || t == NULL)
 		goto exit;
-	    (void) stpcpy( stpcpy(&b[nb-1], " "), se);
-	    nb += nse;
+	    free(b);
+	    b = t;
+	    nb = strlen(b) + 1;
 	}
 	se = b;
 
@@ -467,9 +470,10 @@ int poptReadDefaultConfig(poptContext con, UNUSED(int useEnv))
 #endif
 
     if ((home = getenv("HOME"))) {
-	char * fn = malloc(strlen(home) + 20);
-	if (fn != NULL) {
-	    (void) stpcpy(stpcpy(fn, home), "/.popt");
+	char * fn = NULL;
+	/* What: Build the ~/.popt path from $HOME
+	   Why: Bounded formatting of an environment-derived string */
+	if (POPT_asprintf(&fn, "%s/.popt", home) >= 0 && fn != NULL) {
 	    rc = poptReadConfigFile(con, fn);
 	    free(fn);
 	} else

@@ -5157,14 +5157,18 @@ _ci_popt_cve_fingerprint_check() {
         ci_log "[CI-ERROR-POPT-CVE-0004]" "poptStuffArgs missing the depth guard (CVE-2026-18739)"
         rc=1
     }
-    grep -q "calloc" popt/poptconfig.c || {
+    grep -qF "calloc((size_t)nb + 1, sizeof(*b))" popt/poptconfig.c || {
         ci_log "[CI-ERROR-POPT-CVE-0005]" "poptconfig.c missing the calloc-args fix"
         rc=1
     }
-    [ "$(grep -c 'maxargvlen = argvlen \* 2;' popt/poptparse.c)" -eq 2 ] || {
-        ci_log "[CI-ERROR-POPT-CVE-0006]" "poptparse.c missing the doubling fix (CVE-2026-18743)"
+    # What: Both appends via POPT_asprintf, no strcat on argstr.
+    # Why: 1.19.2 drops the hand-sized buffer (CVE-2026-18743).
+    # From: Issue #479, PR #544
+    if [ "$(grep -cF 'POPT_asprintf(&t, "%s --%s' popt/poptparse.c)" -ne 2 ] \
+            || grep -qF 'strcat(argstr' popt/poptparse.c; then
+        ci_log "[CI-ERROR-POPT-CVE-0006]" "poptparse.c missing the bounded appends (CVE-2026-18743)"
         rc=1
-    }
+    fi
     return "${rc}"
 }
 

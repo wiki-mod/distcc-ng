@@ -31,7 +31,7 @@ external_versions:
   # Why: vendor-check compares it to POPT_VERSION.
   # From: Issue #479
   popt_vendor:
-    version: "wiki-mod/popt-ng@5f853169618cdd8fb42d6550a683c864d94d7617 (1.19.1)"
+    version: "wiki-mod/popt-ng@668f4c94bc2cea6a0bd52dcaa131fea4b53e03a9 (1.19.2)"
   # What: Samba release used by the source-adequacy check.
   # Why: sha256 and GPG checked at fetch; bumped by hand.
   # From: Issue #264, Issue #479, PR #544

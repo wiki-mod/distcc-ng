@@ -1337,7 +1337,7 @@ EOF
     touch "${fx}/popt/findme.c"
     sed -i 's/== POPT_OPTION_DEPTH/>= 0/' "${fx}/popt/popt.c"
     sed -i 's/calloc/malloc/g' "${fx}/popt/poptconfig.c"
-    sed -i 's/maxargvlen = argvlen \* 2;/maxargvlen = argvlen;/' "${fx}/popt/poptparse.c"
+    sed -i 's/n = POPT_asprintf(&t, "%s --%s", argstr, p);/strcat(argstr, p); n = 0;/' "${fx}/popt/poptparse.c"
     cd "${fx}"
     run _ci_popt_cve_fingerprint_check
     [ "${status}" -eq 1 ]

@@ -156,6 +156,20 @@ See `doc/release-versioning.md` for the full versioning and release process.
   masquerade links in the RPM are relative (`../../bin/distcc`)
   instead of absolute (`support-upstream/issue-479-rpm-spec-build-warnings.md`).
 
+- **`popt/`** (PR #544): the bundled fallback tree is updated from
+  `wiki-mod/popt-ng@5f853169` (1.19.1) to `wiki-mod/popt-ng@668f4c94`
+  (1.19.2), byte-identical copies of its `src/` files. popt-ng replaced
+  every unbounded `stpcpy`/`strcpy`/`strcat`/`sprintf` write with
+  `POPT_asprintf()` or a length-bounded `memcpy()`, took upstream popt's
+  allocating-printf fix for buffer overflows in `--help` output, and
+  `poptConfigFileToString()` no longer drops the last character of a final
+  line without a newline. distcc-ng's build was not affected by popt-ng's
+  `secure_getenv()` regression: `configure.ac` sets `-D_GNU_SOURCE` and
+  probes `secure_getenv`, so `popt/system.h` maps `getenv()` to it. The
+  `popt-vendor` fingerprints now check the exact fixed `calloc()` call in
+  `poptconfig.c` (it only looked for the word `calloc`) and the bounded
+  appends in `poptparse.c` that replace the old buffer-doubling code.
+
 - **`popt/`**: the bundled fallback tree now vendors from `wiki-mod/popt-ng`
   (this fork's own maintained fork of `rpm-software-management/popt`,
   pinned to an exact commit) instead of that project's four-year-old

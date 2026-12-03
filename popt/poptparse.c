@@ -7,6 +7,7 @@
    http://ftp.rpm.org/popt/releases/. */
 
 #include "system.h"
+#include "poptint.h"
 
 #define POPT_ARGV_ARRAY_GROW_DELTA 5
 
@@ -34,9 +35,12 @@ int poptDupArgv(int argc, const char **argv,
     *dst = '\0';
 
     for (i = 0; i < argc; i++) {
+	size_t len = strlen(argv[i]) + 1;
 	argv2[i] = dst;
-	dst = stpcpy(dst, argv[i]);
-	dst++;	/* trailing NUL */
+	/* What: Copy the argument including its trailing NUL
+	   Why: Explicit length bound; nb was sized from these lens */
+	memcpy(dst, argv[i], len);
+	dst += len;
     }
     argv2[argc] = NULL;
 
@@ -135,14 +139,13 @@ int poptConfigFileToString(FILE *fp, char ** argstrp,
 {
     char line[999];
     char * argstr;
-    char * argstr_tmp;
+    char * t;
     char * p;
     char * q;
     char * x;
-    size_t argvlen = 0;
     size_t maxlinelen = sizeof(line);
     size_t linelen;
-    size_t maxargvlen = (size_t)480;
+    int n;
 
     *argstrp = NULL;
 
@@ -153,7 +156,7 @@ int poptConfigFileToString(FILE *fp, char ** argstrp,
     if (fp == NULL)
 	return POPT_ERROR_NULLARG;
 
-    argstr = calloc(maxargvlen, sizeof(*argstr));
+    argstr = calloc((size_t)1, sizeof(*argstr));
     if (argstr == NULL) return POPT_ERROR_MALLOC;
 
     while (fgets(line, (int)maxlinelen, fp) != NULL) {
@@ -182,56 +185,39 @@ int poptConfigFileToString(FILE *fp, char ** argstrp,
 	    *q++='\0';
 	    while( *q != '\0' && _isspaceptr(q) ) q++;
 	}
+	t = NULL;
 	if (*q == '\0') {
 	    /* single command line option (ie, no name=val, just name) */
-	    q[-1] = '\0';		/* kill off newline from fgets() call */
-	    argvlen += ((size_t)(q - p)) + (sizeof(" --")-1);
-	    if (argvlen >= maxargvlen) {
-		maxargvlen = argvlen * 2;
-		argstr_tmp = realloc(argstr, maxargvlen);
-		if (argstr_tmp == NULL) {
-		    free(argstr);
-		    return POPT_ERROR_MALLOC;
-		}
-		argstr = argstr_tmp;
-	    }
-	    strcat(argstr, " --");
-	    strcat(argstr, p);
-	    continue;
+	    n = POPT_asprintf(&t, "%s --%s", argstr, p);
+	} else {
+	    if (*q != '=')
+		continue;	/* XXX for now, silently ignore bogus line */
+
+	    /* *q is an equal sign. */
+	    *q++ = '\0';
+
+	    /* find next non-space letter of value */
+	    while (*q != '\0' && _isspaceptr(q))
+		q++;
+	    if (*q == '\0')
+		continue;	/* XXX silently ignore missing value */
+
+	    /* now, loop and strip all ending whitespace */
+	    x = p + linelen;
+	    while (_isspaceptr(--x))
+		*x = '\0';	/* null out last char if space (including fgets() NL) */
+
+	    n = POPT_asprintf(&t, "%s --%s=\"%s\"", argstr, p, q);
 	}
-	if (*q != '=')
-	    continue;	/* XXX for now, silently ignore bogus line */
-		
-	/* *q is an equal sign. */
-	*q++ = '\0';
-
-	/* find next non-space letter of value */
-	while (*q != '\0' && _isspaceptr(q))
-	    q++;
-	if (*q == '\0')
-	    continue;	/* XXX silently ignore missing value */
-
-	/* now, loop and strip all ending whitespace */
-	x = p + linelen;
-	while (_isspaceptr(--x))
-	    *x = '\0';	/* null out last char if space (including fgets() NL) */
-
-	/* rest of line accept */
-	argvlen += ((size_t)(x - p) + sizeof("' --='")-1);
-	if (argvlen >= maxargvlen) {
-	    maxargvlen = argvlen * 2;
-	    argstr_tmp = realloc(argstr, maxargvlen);
-	    if (argstr_tmp == NULL) {
-		free(argstr);
-		return POPT_ERROR_MALLOC;
-	    }
-	    argstr = argstr_tmp;
+	/* What: Replace argstr with the extended copy in t
+	   Why: Bounded appends; no hand-tracked buffer length */
+	if (n < 0 || t == NULL) {
+	    free(t);
+	    free(argstr);
+	    return POPT_ERROR_MALLOC;
 	}
-	strcat(argstr, " --");
-	strcat(argstr, p);
-	strcat(argstr, "=\"");
-	strcat(argstr, q);
-	strcat(argstr, "\"");
+	free(argstr);
+	argstr = t;
     }
 
     *argstrp = argstr;
