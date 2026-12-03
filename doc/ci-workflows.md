@@ -91,8 +91,8 @@ are checked for every pull request author alike, bots included, on
 `pull_request` runs only; any other event fails with
 `CI-ERROR-META-0002`. Bot pull requests carry the SOT milestone `bot_milestone`:
 `sot-update` sets its title and adds its new pull request to the project
-board with `PROJECT_AUTOMATION_PAT`, and both `dependabot.yml` entries set
-its number, which `ci_guard_sot_mirrors` binds to the SOT.
+board with `PROJECT_AUTOMATION_PAT`, and the single `dependabot.yml` entry
+sets its number, which `ci_guard_sot_mirrors` binds to the SOT.
 
 **Build variants**: `build_matrix.variants` in the SOT defines each
 variant completely: OS list, packages, `configure`/`cflags`/`ldflags`,
@@ -141,7 +141,11 @@ vulnerabilities:
 **Action pin updates**: `GITHUB_TOKEN` cannot be granted the `workflows`
 permission that editing `.github/workflows/` requires, so `sot-update`
 cannot move these pins. `.github/dependabot.yml` bumps them weekly
-instead. A Dependabot pull request changes only the YAML literal, so the
+instead, in one pull request against `current_dev`; `master` gets the
+bumps when `current_dev` is promoted, since a Dependabot merge straight
+into `master` would break the ancestry that REL-PRECUT-10 in
+`doc/combined-test-and-release_checklist.md` requires. A Dependabot pull
+request changes only the YAML literal, so the
 lint guards fail until its reviewer updates `ci_engine.actions` in the
 same pull request (`AGENTS.md` `[AG-VAL-007]` review).
 

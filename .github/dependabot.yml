@@ -3,19 +3,9 @@
 # From: Issue #479, PR #544
 version: 2
 updates:
-  # What: One entry per branch Dependabot opens PRs against.
-  # Why: master and current_dev both carry the workflows.
+  # What: One entry, current_dev only: one weekly pull request.
+  # Why: master gets the bumps via promotion (REL-PRECUT-10).
   # From: Issue #479, PR #544
-  - package-ecosystem: github-actions
-    directory: /
-    target-branch: master
-    schedule:
-      interval: weekly
-    groups:
-      actions:
-        patterns: ["*"]
-    labels: [dependencies, no-changelog-needed]
-    milestone: 3
   - package-ecosystem: github-actions
     directory: /
     target-branch: current_dev

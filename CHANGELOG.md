@@ -229,6 +229,13 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Changed
 
+- **`.github/dependabot.yml`** (PR #544): one update entry targeting
+  `current_dev` only, so each weekly run opens a single grouped pull request
+  for the workflow action pins instead of one per target branch. `master`
+  gets the same bumps when `current_dev` is promoted; a Dependabot merge
+  straight into `master` would break the ancestry that REL-PRECUT-10
+  requires. Image digests and tool versions stay with `ci.sh sot-update`.
+
 - **`.github/scripts/ci.sh`, `.github/scripts/ci.bats`, `.github/yaml/build-manifest.yml`,
   `.github/workflows/{validate,security,release,nightly,housekeeping}.yml`**
   (issue #479, PR #544): CI Rewrite 1.2. One Bash engine owns every CI
