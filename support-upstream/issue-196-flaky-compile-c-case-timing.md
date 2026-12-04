@@ -125,3 +125,13 @@ all under a 28-to-40-way `yes` stress loop) without reproducing the race —
 consistent with this being a genuine but rare scheduling-dependent failure
 rather than one reliably triggerable outside the specific contention
 pattern seen in the original CI incident.
+
+## Remaining race (later finding)
+
+The integer margin above does not remove a second race: the test still
+waits on `time.time()` while `dcc_fresh_dependency_exists()` compares
+the `.d` file's `st_mtime`, which the kernel takes from a coarser clock
+that can lag `time.time()` by a few milliseconds. That race and its fix
+(`time_ref` taken from the `.d` file's own mtime) are documented in
+[`issue-testsuite-run-isolation.md`](issue-testsuite-run-isolation.md),
+point 3.

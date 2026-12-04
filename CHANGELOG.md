@@ -115,6 +115,27 @@ See `doc/release-versioning.md` for the full versioning and release process.
   `rpm -V`, `pump` and a pump-mode compile all succeed. Upstream note:
   `support-upstream/issue-rpm-build-failure-masked-and-pycache.md`.
 
+- **`test/testdistcc.py`**: `SystemIncludeDirectories_Case` and
+  `CPlusPlus_SystemIncludeDirectories_Case` now ask the test compiler (`-H`)
+  where it finds `<sys/types.h>` instead of requiring
+  `/usr/include/sys/types.h`. On Debian/Ubuntu multiarch the header is
+  under `/usr/include/<triplet>/`, so the 2013 work-around for upstream
+  issue 127 skipped both tests there (e.g. `make_check (ubuntu-latest)`,
+  run 46926556856: `NOTRUN`). Verified
+  on Debian 13 (4 x NOTRUN before, 4 x OK after, plain and pump mode) and
+  Alpine 3.22 (4 x OK). Upstream note:
+  `support-upstream/issue-system-include-dir-tests-multiarch.md`.
+
+- **`test/comfychair.py`, `test/testdistcc.py`, `Makefile.in`**: `make -j
+  check` and test runs started at the same time on one host no longer
+  interfere. Every run gets its own scratch root under `_testtmp`, removed
+  after a passing run and kept after a failing one; every test daemon gets
+  its port from one function, which moves past ports held by other
+  processes up to 65535 and accepts a port only on the daemon's own bind
+  result. `Compile_c_Case` takes its reference time from the `.d` file's
+  own mtime, removing a clock race left after DISTCC-NG #196.
+  `daemon-installcheck` uses its own temporary directory.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
