@@ -1,7 +1,7 @@
 # `dcc_fix_debug_info()` leaks the padded client path and the whole object-file buffer on every call
 
 **Fork issue:** none filed
-**Fixed by:** branch [`dev/issue671_libelf-single-owner`](https://github.com/wiki-mod/distcc-ng/tree/dev/issue671_libelf-single-owner) (pull request not yet opened)
+**Fixed by:** [wiki-mod/distcc-ng#673](https://github.com/wiki-mod/distcc-ng/pull/673)
 **Upstream location:** `src/fix_debug_info.c`, functions `dcc_fix_debug_info()` (lines 441-452), `mmap_file()` (line 294) and `munmap_file()` (lines 315-330)
 **Checked against upstream commit:** [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (`master`, checked 2026-12-02)
 **Searched upstream issues/PRs for:** `fix_debug_info leak`, `client_path_plus_slashes`, `memory leak distccd` — found only [distcc/distcc#181](https://github.com/distcc/distcc/issues/181) (closed, gdb source paths), not related to the leak.
