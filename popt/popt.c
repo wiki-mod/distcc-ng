@@ -275,17 +275,14 @@ static int handleExec(poptContext con,
 
     i = con->finalArgvCount++;
     if (con->finalArgv != NULL)	/* XXX can't happen */
-    {	char *s  = malloc((longName ? strlen(longName) : 0) + sizeof("--"));
-	if (s != NULL) {	/* XXX can't happen */
-	    con->finalArgv[i] = s;
-	    *s++ = '-';
-	    if (longName)
-		s = stpcpy( stpcpy(s, "-"), longName);
-	    else
-		*s++ = shortName;
-	    *s = '\0';
-	} else
-	    con->finalArgv[i] = NULL;
+    {	char *s = NULL;
+	/* What: Format the option as --long or -s, NULL on ENOMEM
+	   Why: Bounded formatting, no hand-counted buffer size */
+	if (longName)
+	    (void) POPT_asprintf(&s, "--%s", longName);
+	else
+	    (void) POPT_asprintf(&s, "-%c", shortName);
+	con->finalArgv[i] = s;
     }
 
     return 1;
@@ -421,16 +418,17 @@ const char * findProgramPath(const char * argv0)
     if ((path = getenv("PATH")) == NULL || (path = xstrdup(path)) == NULL)
 	return NULL;
 
-    /* The return buffer in t is big enough for any path. */
-    if ((t = malloc(strlen(path) + strlen(argv0) + sizeof("/"))) != NULL)
     for (s = path; s && *s; s = se) {
 
 	/* Snip PATH element into [s,se). */
 	if ((se = strchr(s, ':')))
 	    *se++ = '\0';
 
-	/* Append argv0 to PATH element. */
-	(void) stpcpy(stpcpy(stpcpy(t, s), "/"), argv0);
+	t = _free(t);
+	/* What: Build candidate path; stop the search on ENOMEM
+	   Why: Bounded formatting of the $PATH-derived string */
+	if (POPT_asprintf(&t, "%s/%s", s, argv0) < 0 || t == NULL)
+	    break;
 
 	/* If file is executable, bingo! */
 	if (!access(t, X_OK))
@@ -465,9 +463,11 @@ static int execCommand(poptContext con)
     if (argv == NULL) return POPT_ERROR_MALLOC;
 
     if (!strchr(item->argv[0], '/') && con->execPath != NULL) {
-	char *s = malloc(strlen(con->execPath) + strlen(item->argv[0]) + sizeof("/"));
-	if (s)
-	    (void)stpcpy(stpcpy(stpcpy(s, con->execPath), "/"), item->argv[0]);
+	char *s = NULL;
+	/* What: Join execPath and program name; NULL on ENOMEM
+	   Why: Bounded formatting, no hand-counted buffer size */
+	if (POPT_asprintf(&s, "%s/%s", con->execPath, item->argv[0]) < 0)
+	    s = _free(s);
 
 	argv[argc] = s;
     } else
@@ -672,14 +672,18 @@ expandNextArg(poptContext con, const char * s)
 	    }
 	    s += sizeof("#:+") - 1;
 
-	    tn += strlen(a);
 	    {   size_t pos = (size_t) (te - t);
+		size_t an = strlen(a);
+		tn += an;
 		if ((t_tmp = realloc(t, tn)) == NULL) {	/* XXX can't happen */
 		    free(t);
 		    return NULL;
 		}
 		t = t_tmp;
-		te = stpcpy(t + pos, a);
+		/* What: Copy exactly an bytes; NUL is appended at the end
+		   Why: Explicit length bound instead of unbounded copy */
+		memcpy(t + pos, a, an);
+		te = t + pos + an;
 	    }
 	    continue;
 	    break;
@@ -1438,20 +1442,15 @@ int poptGetNextOpt(poptContext con)
 	}
 
 	if (con->finalArgv != NULL)
-	{   char *s = malloc((opt->longName ? strlen(opt->longName) : 0) + sizeof("--"));
-	    if (s != NULL) {	/* XXX can't happen */
-		con->finalArgv[con->finalArgvCount++] = s;
-		*s++ = '-';
-		if (opt->longName) {
-		    if (!F_ISSET(opt, ONEDASH))
-			*s++ = '-';
-		    s = stpcpy(s, opt->longName);
-		} else {
-		    *s++ = opt->shortName;
-		    *s = '\0';
-		}
-	    } else
-		con->finalArgv[con->finalArgvCount++] = NULL;
+	{   char *s = NULL;
+	    /* What: Format option as --long, -long or -s; NULL on ENOMEM
+	       Why: Bounded formatting, no hand-counted buffer size */
+	    if (opt->longName)
+		(void) POPT_asprintf(&s, "%s%s",
+			F_ISSET(opt, ONEDASH) ? "-" : "--", opt->longName);
+	    else
+		(void) POPT_asprintf(&s, "-%c", opt->shortName);
+	    con->finalArgv[con->finalArgvCount++] = s;
 	}
 
 	if (opt->arg && poptArgType(opt) == POPT_ARG_NONE)

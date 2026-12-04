@@ -3,7 +3,10 @@
 %define	_prefix	/usr
 %define _bindir %{_prefix}/bin
 %define _datadir %{_prefix}/share
-#%define _docdir %{_datadir}/doc/%{name}-%{version}
+# rpm expands macros inside comments too. rpm 6.0.x (unlike 4.18) also
+# expands %%setup there, and its multi-line output escapes the comment as
+# real shell code. Write %% for every literal % in a comment.
+#%%define _docdir %%{_datadir}/doc/%%{name}-%%{version}
 %define _docdir %{_datadir}/doc/%{name}
 %define _libdir %{_prefix}/lib
 %define _mandir %{_datadir}/man
@@ -51,7 +54,7 @@ faster than a local compile.
 %prep
 # The dist tarball's top-level directory uses the full, hyphenated
 # FULLVERSION (matching this fork's real release-tag naming), not the
-# RPM-sanitized %{version} -- tell %setup the real directory name.
+# RPM-sanitized %%{version} -- tell %%setup the real directory name.
 %setup -n %{NAME}-%{FULLVERSION}
 
 %build
@@ -59,6 +62,7 @@ faster than a local compile.
 ac_cv_func_sendfile=no ac_cv_header_sys_sendfile_h=no ./configure \
   --prefix=%{_prefix} \
   --bindir=%{_bindir} \
+  --sbindir=%{_sbindir} \
   --sysconfdir=%{_sysconfdir} \
   --datadir=%{_datadir} \
   --with-docdir=%{_docdir} \
@@ -72,6 +76,11 @@ make RPM_OPT_FLAGS="$RPM_OPT_FLAGS" \
 %install
 rm -rf $RPM_BUILD_ROOT
 make DESTDIR=${RPM_BUILD_ROOT} PYTHON_INSTALL_RECORD=python_install_record install
+# brp-python-bytecompile (Fedora/RHEL) adds *.opt-1.pyc after %%install, so
+# setup.py's --record list cannot name them. List each __pycache__ directory
+# instead of its single files; %%files then takes whatever it holds.
+sed -i -e 's,/__pycache__/[^/]*\.pyc$,/__pycache__,' python_install_record
+sort -u -o python_install_record python_install_record
 # The remaining configuration files are installed here rather than by
 # 'make install' because their nature and their locations are too
 # system-specific.
@@ -137,7 +146,7 @@ faster than a local compile.
 %config %{_sysconfdir}/logrotate.d/distcc
 # Don't list init.d dir because on Red Hat it's a symlink owned by
 # chkconfig, so it causes a conflict on install.
-#%dir %{_sysconfdir}/init.d
+#%%dir %%{_sysconfdir}/init.d
 %config %{_sysconfdir}/init.d/distcc
 %dir %{_sysconfdir}/xinetd.d/
 %config %{_sysconfdir}/xinetd.d/distcc

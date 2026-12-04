@@ -102,23 +102,20 @@ jobs:
     # What: No job-level `if:` here, unlike the other gated jobs below;
     # every step is gated instead, keeping the matrix expansion intact.
     # Why: A matrixed job's `if:` evaluates before the matrix expands, so
-    # a false job-level `if:` collapses both legs into one check-run
-    # instead of the two named contexts master's ruleset requires,
-    # silently losing the required checks again on a docs-only PR
-    # (confirmed live on PR #336, after PR #337/#338 had already "fixed"
-    # this once).
+    # a false job-level `if:` collapses the leg into one check-run named
+    # make_check instead of the make_check (ubuntu-latest) context the
+    # rulesets require, losing the required check on a docs-only PR.
     # From: PR #336, PR #337, PR #338
     strategy:
       matrix:
         os:
-        - macOS-latest
         - ubuntu-latest
       fail-fast: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     # What: Declares id-token/attestations alongside contents:read.
-    # Why: Needed for actions/attest-build-provenance below (Linux only
-    # for now); contents:read must be restated here or it's lost by
+    # Why: Needed for actions/attest-build-provenance below;
+    # contents:read must be restated here or it's lost by
     # declaring this block at all.
     # From: Issue #38, PR #39
     permissions:
@@ -126,9 +123,7 @@ jobs:
       id-token: write
       attestations: write
     # What: Pins CCACHE_DIR explicitly.
-    # Why: ccache's own default cache_dir differs by platform
-    # (~/.cache/ccache on Linux, ~/Library/Caches/ccache on macOS); pinning
-    # it keeps the actions/cache path below correct on both matrix legs.
+    # Why: The actions/cache path below must equal ccache's cache_dir.
     # From: Issue #54, PR #61
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache-dir
@@ -160,16 +155,6 @@ jobs:
       # From: Issue #502
       - if: needs.changes.outputs.relevant == 'true'
         uses: ./.github/actions/install-build-deps
-        with:
-          # What: Includes automake (for aclocal) but no gdb entry.
-          # Why: Homebrew packages aclocal with automake even though
-          # automake itself isn't used.
-          # From: Issue #362, PR #434
-          brew: autoconf automake popt python@3.13 python-setuptools ccache zstd
-          # brew-cask: TODO
-          # choco: TODO
-      - if: needs.changes.outputs.relevant == 'true'
-        run: which python3.13 || which python3
       # What: Caches ccache's own object cache (content-addressed), using
       # a rolling key that always restores the latest for this OS and
       # always saves a new one.
@@ -200,15 +185,13 @@ jobs:
             autoconf-${{ matrix.os }}-
       - if: needs.changes.outputs.relevant == 'true'
         run: ./autogen.sh
-      # What: Pins PYTHON to 3.13 (macOS's default 3.14 breaks CI here for
-      # unknown reasons) and passes CC as ccache's absolute path.
+      # What: Passes CC as ccache's absolute path.
       # Why: `make check`'s maintainer-check-no-set-path target runs
-      # `$(CC) --version` under a restricted PATH that deliberately
-      # excludes Homebrew's /opt/homebrew/bin, where a bare "ccache" would
-      # fail to resolve.
+      # `$(CC) --version` under a restricted PATH; an absolute path
+      # resolves independent of that PATH.
       # From: Issue #54, PR #61
       - if: needs.changes.outputs.relevant == 'true'
-        run: ./configure CC="$(command -v ccache) cc" PYTHON="$(which python3.13 || which python3)"
+        run: ./configure CC="$(command -v ccache) cc" PYTHON="$(command -v python3)"
       - if: needs.changes.outputs.relevant == 'true'
         run: make
       - if: needs.changes.outputs.relevant == 'true'
@@ -216,7 +199,7 @@ jobs:
       - if: needs.changes.outputs.relevant == 'true'
         run: make check
       # What: Reruns AutogroupNicenessPrivilegeDrop_Case under sudo,
-      # Linux-only, rather than re-running the whole suite as root; fails
+      # rather than re-running the whole suite as root; fails
       # explicitly on NOTRUN or any unexpected result instead of trusting
       # the process exit code.
       # Why: The plain `make check` above always runs unprivileged, so
@@ -225,7 +208,7 @@ jobs:
       # future runner missing autogroup support would stay green while
       # providing zero real coverage.
       # From: Issue #264
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest'
+      - if: needs.changes.outputs.relevant == 'true'
         run: |
           set -o pipefail
           sudo make TESTNAME=AutogroupNicenessPrivilegeDrop_Case single-test 2>&1 | tee autogroup-test.log
@@ -236,18 +219,16 @@ jobs:
           grep -q "AutogroupNicenessPrivilegeDrop_Case OK" autogroup-test.log \
             || { echo "::error::AutogroupNicenessPrivilegeDrop_Case did not report OK or NOTRUN -- unexpected output, treating as a failure."; exit 1; }
       # What: Build-provenance attestation for the shipped binaries,
-      # Linux-only, skipped on the nightly schedule.
-      # Why: The OIDC-based attestation API is simplest to exercise from
-      # one runner OS rather than duplicating it per matrix leg; a
-      # scheduled run checks out current_dev while github.sha (what the
-      # attestation records) is master's tip, which would tie the
-      # attestation to the wrong commit.
+      # skipped on the nightly schedule.
+      # Why: A scheduled run checks out current_dev while github.sha
+      # (what the attestation records) is master's tip, which would tie
+      # the attestation to the wrong commit.
       # From: Issue #38, PR #39, Issue #81, PR #91
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest' && github.event_name != 'schedule'
+      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
         run: |
           mkdir -p /tmp/attest-subjects
           cp distcc distccd /tmp/attest-subjects/
-      - if: needs.changes.outputs.relevant == 'true' && matrix.os == 'ubuntu-latest' && github.event_name != 'schedule'
+      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: /tmp/attest-subjects/*
@@ -353,7 +334,7 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - name: Vendored version marker matches what this repo claims to ship
         run: |
-          test "$(cat popt/POPT_VERSION)" = "wiki-mod/popt-ng@5f853169618cdd8fb42d6550a683c864d94d7617 (1.19.1)" \
+          test "$(cat popt/POPT_VERSION)" = "wiki-mod/popt-ng@668f4c94bc2cea6a0bd52dcaa131fea4b53e03a9 (1.19.2)" \
             || { echo "::error::popt/POPT_VERSION does not match the pinned wiki-mod/popt-ng commit -- has the vendored tree been swapped without updating the marker?"; exit 1; }
           # What: Checks for poptJlu32lpair in popt/poptint.h.
           # Why: It only exists in upstream popt's modern (post-1.7)
@@ -384,8 +365,12 @@ jobs:
             || { echo "::error::popt/popt.c is missing the CVE-2026-18739 off-by-one fix in poptStuffArgs -- vendored tree may have reverted to a pre-fix popt-1.19-release copy"; exit 1; }
           grep -q "calloc((size_t)nb + 1, sizeof(\*b))" popt/poptconfig.c \
             || { echo "::error::popt/poptconfig.c is missing the transposed-calloc-args fix in poptReadFile -- vendored tree may have reverted to a pre-fix copy"; exit 1; }
-          test "$(grep -cF 'maxargvlen = argvlen * 2;' popt/poptparse.c)" -eq 2 \
-            || { echo "::error::popt/poptparse.c is missing the CVE-2026-18743 allocation fixes in poptConfigFileToString -- vendored tree may have reverted to a pre-fix copy"; exit 1; }
+          sed -n '/^int poptConfigFileToString(/,/^}/p' popt/poptparse.c > /tmp/poptConfigFileToString.c
+          if [ "$(grep -cF 'POPT_asprintf(&t, "%s --%s' /tmp/poptConfigFileToString.c)" -ne 2 ] \
+              || grep -qF 'strcat(argstr' /tmp/poptConfigFileToString.c; then
+            echo "::error::popt/poptparse.c is missing the CVE-2026-18743 fix in poptConfigFileToString (both appends via POPT_asprintf, no strcat on argstr) -- vendored tree may have reverted to a pre-fix copy"
+            exit 1
+          fi
       - uses: $/.github/actions/install-build-deps
         with:
           # What: Same package set as popt_fallback_build (no libpopt-dev).
@@ -600,7 +585,7 @@ jobs:
   # What: Real distributed-compile validation across two containers (a
   # distccd server + a distcc client) over a bridge network, in both
   # plain and pump mode, checked byte-for-byte against a local-only
-  # compile. Linux/docker-only, so it's a standalone job, not a macOS leg.
+  # compile. Linux/docker-only, so it's a standalone job, not a matrix leg.
   # Why: make check already exercises a localhost daemon, but only this
   # proves a compile genuinely crosses the network rather than being
   # silently completed by distcc's local-fallback path.

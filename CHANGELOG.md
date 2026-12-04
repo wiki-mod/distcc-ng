@@ -96,6 +96,46 @@ See `doc/release-versioning.md` for the full versioning and release process.
   and pass with `detect_leaks=1` after it. Upstream note:
   `support-upstream/issue-fix-debug-info-leaks.md`.
 
+- **`packaging/`**: `make rpm` / `make deb` work again with rpm 6.0
+  (Ubuntu 26.04, the current `ubuntu-latest` runner; Fedora 44), and a
+  failed `rpmbuild` now fails `make rpm`.
+  - `rpm.spec`: rpm 6.0.x expands `%setup` inside a comment into shell
+    code, which broke `%prep` with `can't cd to distcc-ng-3.6.6`. Every
+    literal `%` in a comment is now written as `%%`.
+  - `rpm.spec`: `configure` gets `--sbindir=%{_sbindir}`; Fedora 42+ sets
+    `%{_sbindir}` to `/usr/bin`, so `update-distcc-symlinks` was installed
+    where `%files` did not look.
+  - `rpm.spec`: the Python file list names each `__pycache__` directory
+    instead of its single `.pyc` files, so the `*.opt-1.pyc` files that
+    Fedora/RHEL `brp-python-bytecompile` adds after `%install` are packaged.
+  - `rpm.sh`: the EXIT trap ended with `exit $?` after `rm -rf`, so the
+    script always exited 0; it now keeps the original exit status, and
+    HUP/INT/TERM exit 1.
+  Verified in `fedora:44` (rpm 6.0.2): five rpms built, `dnf install`,
+  `rpm -V`, `pump` and a pump-mode compile all succeed. Upstream note:
+  `support-upstream/issue-rpm-build-failure-masked-and-pycache.md`.
+
+- **`test/testdistcc.py`**: `SystemIncludeDirectories_Case` and
+  `CPlusPlus_SystemIncludeDirectories_Case` now ask the test compiler (`-H`)
+  where it finds `<sys/types.h>` instead of requiring
+  `/usr/include/sys/types.h`. On Debian/Ubuntu multiarch the header is
+  under `/usr/include/<triplet>/`, so the 2013 work-around for upstream
+  issue 127 skipped both tests there (e.g. `make_check (ubuntu-latest)`,
+  run 46926556856: `NOTRUN`). Verified
+  on Debian 13 (4 x NOTRUN before, 4 x OK after, plain and pump mode) and
+  Alpine 3.22 (4 x OK). Upstream note:
+  `support-upstream/issue-system-include-dir-tests-multiarch.md`.
+
+- **`test/comfychair.py`, `test/testdistcc.py`, `Makefile.in`**: `make -j
+  check` and test runs started at the same time on one host no longer
+  interfere. Every run gets its own scratch root under `_testtmp`, removed
+  after a passing run and kept after a failing one; every test daemon gets
+  its port from one function, which moves past ports held by other
+  processes up to 65535 and accepts a port only on the daemon's own bind
+  result. `Compile_c_Case` takes its reference time from the `.d` file's
+  own mtime, removing a clock race left after DISTCC-NG #196.
+  `daemon-installcheck` uses its own temporary directory.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
@@ -104,6 +144,21 @@ See `doc/release-versioning.md` for the full versioning and release process.
   `-Werror=discarded-qualifiers` on Ubuntu 26.04 (the current
   `ubuntu-latest` CI runner) and other distributions with glibc 2.43.
   Neither function writes through the pointer; behavior is unchanged.
+
+- **`popt/`**: the bundled fallback tree is updated from
+  `wiki-mod/popt-ng@5f853169` (1.19.1) to `wiki-mod/popt-ng@668f4c94`
+  (1.19.2), byte-identical copies of its `src/` files. popt-ng replaced
+  every unbounded `stpcpy`/`strcpy`/`strcat`/`sprintf` write with
+  `POPT_asprintf()` or a length-bounded `memcpy()`, took upstream popt's
+  allocating-printf fix for buffer overflows in `--help` output, and
+  `poptConfigFileToString()` no longer drops the last character of a final
+  line without a newline. The bundled popt is what the Alpine packages and
+  the release image build (`--without-system-popt`). distcc-ng's build was
+  not affected by popt-ng's `secure_getenv()` regression: `configure.ac`
+  sets `-D_GNU_SOURCE` and probes `secure_getenv`, so `popt/system.h` maps
+  `getenv()` to it. `c-build.yml`'s `popt_vendor_check` now names the new
+  commit and checks the bounded appends in `poptConfigFileToString()`
+  that replace the old buffer-doubling code.
 
 - **`popt/`**: the bundled fallback tree now vendors from `wiki-mod/popt-ng`
   (this fork's own maintained fork of `rpm-software-management/popt`,
@@ -202,6 +257,14 @@ See `doc/release-versioning.md` for the full versioning and release process.
   deb (`make deb` in `debian:trixie`) and apk (`abuild` on Alpine 3.22)
   results were checked only locally and are not verification evidence
   under `[AG-VAL-003]`.
+
+- **`.github/workflows/c-build.yml`, `.github/actions/install-build-deps`**:
+  the `make_check (macOS-latest)` leg and its Homebrew install path are
+  removed; macOS is not a target platform (maintainer decision).
+  `doc/compatibility-policy.md` lists FreeBSD, Cygwin, Windows and macOS
+  as non-target platforms, and REL-COMPAT-02 covers Linux only.
+  `make_check` runs on `ubuntu-latest` only and passes `python3` to
+  `configure`, which is the interpreter the Linux leg already used.
 
 - **`packaging/deb.sh`, `docker/release/Dockerfile`**: the `pump` binary is
   now shipped as `distcc-pump` in the `.deb` package and the

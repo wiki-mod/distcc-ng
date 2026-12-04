@@ -39,7 +39,7 @@ def daemon_lifetime(self):
     return 300
 ```
 
-All four values (default and the three per-case overrides) raised 5x across the board: 60s/120s/120s/300s → 300s/600s/600s/1500s. `BigAssFile_Case`'s new 1500s value stays comfortably under this fork's own `c-build.yml` 15-minute `make_check` job timeout, so even a genuine leak (teardown never running at all) is still caught inside the job's own window rather than only by the runner being torn down at the job timeout.
+All four values (default and the three per-case overrides) raised 5x across the board: 60s/120s/120s/300s → 300s/600s/600s/1500s. `BigAssFile_Case`'s new 1500s value (25 minutes) is longer than this fork's own `c-build.yml` 15-minute `make_check` job timeout, so in CI a genuinely leaked `BigAssFile_Case` daemon (teardown never running at all) is ended by the job timeout tearing down the runner, not by its own `--lifetime` alarm; the alarm only ends such a daemon on a machine without a job timeout, such as a local `make check`.
 
 ## Empirical verification
 

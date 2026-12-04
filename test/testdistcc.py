@@ -128,6 +128,7 @@ EXIT_RECURSION               = 111
 EXIT_ACCESS_DENIED           = 113
 
 DISTCC_TEST_PORT             = 42000
+DISTCC_TEST_PORT_LAST        = 65535
 
 _cc                          = None     # full path to gcc
 _valgrind_command            = "" # Command to invoke valgrind (or other
@@ -189,6 +190,29 @@ def _Touch(filename):
         os.utime(filename, None)
     finally:
         f.close()
+
+
+def _start_daemon_on_free_port(case, first_port, start_once):
+    '''Start a test daemon on the first free port from first_port upwards.
+
+    start_once(port) starts one daemon on port and returns 0 once that
+    daemon itself has bound the port, EXIT_BIND_FAILED if the port is
+    taken, or any other exit status as a failure. Every caller relies on
+    the daemon's own result, never on a probe of the port, so a test only
+    ever talks to the daemon it started. Concurrent test runs on one host
+    therefore each move past ports the others hold. Returns the bound port.
+    '''
+    port = first_port
+    while port <= DISTCC_TEST_PORT_LAST:
+        result = start_once(port)
+        if result == 0:
+            return port
+        if result != EXIT_BIND_FAILED:
+            case.fail("failed to start daemon on port %d: %d" %
+                      (port, result))
+        port += 1
+    case.fail("no free port for the test daemon between %d and %d" %
+              (first_port, DISTCC_TEST_PORT_LAST))
 
 
 class SimpleDistCC_Case(comfychair.TestCase):
@@ -273,7 +297,7 @@ as soon as that happens we can go ahead and start the client."""
         self.daemon_pidfile = os.path.join(os.getcwd(), "daemonpid.tmp")
         self.daemon_logfile = os.path.join(os.getcwd(), "distccd.log")
         self.daemon_sysroot = os.getcwd()
-        self.server_port = DISTCC_TEST_PORT # random.randint(42000, 43000)
+        self.server_port = DISTCC_TEST_PORT
         self.startDaemon()
         self.setupEnv()
 
@@ -366,34 +390,36 @@ as soon as that happens we can go ahead and start the client."""
         return 300
 
     def startDaemon(self):
-        """Start a daemon in the background, return its pid"""
-        # The daemon detaches once it has successfully bound the
-        # socket, so if something goes wrong at startup we ought to
-        # find out straight away.  If it starts successfully, then we
-        # can go ahead and try to connect.
-        # We run the daemon in a 'daemon' subdirectory to make
-        # sure that it has a different directory than the client.
+        """Start the detaching daemon on the first free port from
+        self.server_port and leave self.server_port at the bound port."""
+        # The daemon detaches only after it has bound the socket
+        # (src/dparent.c), so its exit status tells whether this daemon
+        # itself holds the port.
         old_tmpdir = os.environ['TMPDIR']
-        daemon_tmpdir = old_tmpdir + "/daemon_tmp"
+        old_cwd = os.getcwd()
+        try:
+            self.enterDaemonDirs()
+            self.server_port = _start_daemon_on_free_port(
+                self, self.server_port, self._startDaemonOnce)
+            self.add_cleanup(self.killDaemon)
+        finally:
+            os.environ['TMPDIR'] = old_tmpdir
+            os.chdir(old_cwd)
+
+    def enterDaemonDirs(self):
+        """Give the daemon its own TMPDIR and working directory, separate
+        from the client's, and change into that working directory."""
+        daemon_tmpdir = os.environ['TMPDIR'] + "/daemon_tmp"
         os.mkdir(daemon_tmpdir)
         os.environ['TMPDIR'] = daemon_tmpdir
         os.mkdir("daemon")
         os.chdir("daemon")
-        try:
-          while 1:
-            cmd = self.daemon_command()
-            result, out, err = self.runcmd_unchecked(cmd)
-            if result == 0:
-                break
-            elif result == EXIT_BIND_FAILED:
-                self.server_port += 1
-                continue
-            else:
-                self.fail("failed to start daemon: %d" % result)
-          self.add_cleanup(self.killDaemon)
-        finally:
-          os.environ['TMPDIR'] = old_tmpdir
-          os.chdir("..")
+
+    def _startDaemonOnce(self, port):
+        """Run daemon_command() once on port and return its exit status."""
+        self.server_port = port
+        result, out, err = self.runcmd_unchecked(self.daemon_command())
+        return result
 
 class StartStopDaemon_Case(WithDaemon_Case):
     def runtest(self):
@@ -1026,29 +1052,23 @@ foo_bar""",
       for dotd_contents, deps in dotd_cases:
           for dep in deps:
               _Touch(dep)
-          # Now postulate the time that is the beginning of build. This time
-          # is after that of all the dependencies. time_ref is computed as an
-          # already-rounded whole integer (not a float) with a 2-second safety
-          # margin: dcc_fresh_dependency_exists() compares the .d file's real
-          # (integer) mtime against reference_time, and this value is later
-          # passed to the C harness via "%i" formatting. Passing a float here
-          # and letting "%i" truncate it towards zero silently shrinks the
-          # intended margin -- under CI load (this suite runs twice per job),
-          # that shrunk margin has been observed to let the .d file's mtime
-          # land at or below the truncated reference_time, tripping the
-          # dcc_fresh_dependency_exists() "old dotd file" trace instead of
-          # the expected freshness result. Computing an integer margin up
-          # front removes the truncation surprise entirely and adds a full
-          # extra second of headroom against scheduling jitter.
-          time_ref = int(time.time()) + 2
-          # Let real-time advance to time_ref, polling finely so we don't
-          # overshoot by up to a full second per iteration.
-          while time.time() < time_ref:
+          # dcc_fresh_dependency_exists() (src/compile.c) treats the .d file
+          # as old when its st_mtime < reference_time and a dependency as
+          # fresh when its st_ctime >= reference_time, in whole seconds. Both
+          # timestamps come from the kernel's file clock, which can lag
+          # time.time() by a few milliseconds, so time_ref is taken from that
+          # same clock: the .d file is rewritten until its own mtime second
+          # is later than every dependency's ctime second, and that second
+          # becomes time_ref. Then no dependency is fresh and the .d file is
+          # not old, independent of the wall clock.
+          newest_dep = max([int(os.stat(dep).st_ctime) for dep in deps] or [0])
+          while True:
+              with open("dotd", "w") as dotd_fd:
+                  dotd_fd.write(dotd_contents)
+              time_ref = int(os.stat("dotd").st_mtime)
+              if time_ref > newest_dep:
+                  break
               time.sleep(0.1)
-          # Create .d file now, so that it appears to be no older than
-          # time_ref.
-          with open("dotd", "w") as dotd_fd:
-              dotd_fd.write(dotd_contents)
           # Check: no fresh files here!
           out, err = self.runcmd(
               "h_compile dcc_fresh_dependency_exists dotd '%s' %i" %
@@ -1817,15 +1837,30 @@ int main(void) {
         self.assert_equal(msgs, "hello objective-c++\n")
 
 
+def _sys_types_include_dir(case):
+    """Return the directory D from which the test compiler reads
+    <sys/types.h> as D/sys/types.h, or raise NotRunError.
+
+    Asks the compiler itself (-H lists each header it opens) instead of
+    assuming /usr/include: on Debian/Ubuntu multiarch the header is in
+    /usr/include/<triplet>/sys/types.h, which made both system include
+    directory tests NotRun there."""
+    out, err = case.runcmd(
+        "printf '#include <sys/types.h>\\n' | %s -H -E -x c - -o /dev/null"
+        % case._cc)
+    for line in err.splitlines():
+        m = re.match(r'^\. (/.+)/sys/types\.h$', line)
+        if m:
+            return m.group(1)
+    raise comfychair.NotRunError(
+        "the compiler did not report the path of <sys/types.h>")
+
+
 class SystemIncludeDirectories_Case(Compilation_Case):
-    """Test -I/usr/include/sys"""
+    """Test -I<system include dir> with "sys/types.h" """
 
     def compileOpts(self):
-        if os.path.exists("/usr/include/sys/types.h"):
-          return "-I/usr/include/"
-        else:
-          raise comfychair.NotRunError (
-              "This test requires /usr/include/sys/types.h")
+        return "-I%s/" % _sys_types_include_dir(self)
 
     def headerSource(self):
         return """
@@ -1834,7 +1869,7 @@ class SystemIncludeDirectories_Case(Compilation_Case):
 
     def source(self):
         return """
-#include "sys/types.h"    /* Should resolve to /usr/include/sys/types.h. */
+#include "sys/types.h"    /* Should resolve to the system sys/types.h. */
 #include <stdio.h>
 #include "testhdr.h"
 int main(void) {
@@ -1849,14 +1884,10 @@ int main(void) {
 
 
 class CPlusPlus_SystemIncludeDirectories_Case(CPlusPlus_Case):
-    """Test -I/usr/include/sys for a C++ program"""
+    """Test -I<system include dir>/sys with "types.h" for a C++ program"""
 
     def compileOpts(self):
-        if os.path.exists("/usr/include/sys/types.h"):
-          return "-I/usr/include/sys"
-        else:
-          raise comfychair.NotRunError (
-              "This test requires /usr/include/sys/types.h")
+        return "-I%s/sys" % _sys_types_include_dir(self)
 
     def headerSource(self):
         return """
@@ -1865,7 +1896,7 @@ class CPlusPlus_SystemIncludeDirectories_Case(CPlusPlus_Case):
 
     def source(self):
         return """
-#include "types.h"    /* Should resolve to /usr/include/sys/types.h. */
+#include "types.h"    /* Should resolve to the system sys/types.h. */
 #include "testhdr.h"
 #include <stdio.h>
 int main(void) {
@@ -2488,87 +2519,50 @@ class NoDetachDaemon_Case(CompileHello_Case):
             return os.WEXITSTATUS(status)
         return status
 
-    def _canConnectToDaemon(self):
-        # Some platforms keep a refused connection state on a socket.  Use a
-        # fresh socket for each readiness probe so later daemon readiness is
-        # observed correctly.
-        sock = socket.socket()
-        try:
-            return sock.connect_ex(('127.0.0.1', self.server_port)) == 0
-        finally:
-            sock.close()
-
     def startDaemon(self):
-        max_start_attempts = 5
-        attempts = 0
-        while attempts < max_start_attempts:
-            attempts += 1
-            try:
-                os.remove(self.daemon_pidfile)
-            except OSError as e:
-                # Ignore ENOENT (pidfile already gone, expected on first iteration)
-                if e.errno != errno.ENOENT:
-                    raise
+        """Start the --no-detach daemon on the first free port from
+        self.server_port and leave self.server_port at the bound port."""
+        self.server_port = _start_daemon_on_free_port(
+            self, self.server_port, self._startDaemonOnce)
+        self.add_cleanup(self.killDaemon)
 
-            # Bind to the same loopback address family that this test probes.
-            cmd = (self.distccd() +
-                   "--no-detach --daemon --verbose --log-file %s --pid-file %s "
-                   "--port %d --listen 127.0.0.1 --allow 127.0.0.1 "
-                   "--enable-tcp-insecure --sysroot %s" %
-                   (_ShellSafe(self.daemon_logfile),
-                    _ShellSafe(self.daemon_pidfile),
-                    self.server_port,
-                    _ShellSafe(self.daemon_sysroot)))
-            self.pid = self.runcmd_background(cmd)
+    def _startDaemonOnce(self, port):
+        """Start the --no-detach daemon once on port; return 0 once its own
+        pidfile exists, else the exit status it ended with.
 
-            # Wait until the server is ready for connections, while also
-            # collecting early startup failures from the no-detach process.
-            # The pidfile check avoids accepting an unrelated listener on the
-            # same port when the daemon exits with EXIT_BIND_FAILED.
-            deadline = time.time() + 30
-            retry = False
-            while not self._canConnectToDaemon():
-                result = self._collectDaemonStartupFailure()
-                if result is not None:
-                    if result == EXIT_BIND_FAILED:
-                        self.server_port += 1
-                        retry = True
-                        break
-                    self.fail("failed to start daemon: %d" % result)
-                if time.time() > deadline:
-                    self.log("distccd log before startup timeout:\n%s" %
-                             self._readDaemonLog())
-                    self.killDaemon()
-                    self.server_port += 1
-                    retry = True
-                    break
-                time.sleep(0.2)
-            else:
-                while not os.path.exists(self.daemon_pidfile):
-                    result = self._collectDaemonStartupFailure()
-                    if result is not None:
-                        if result == EXIT_BIND_FAILED:
-                            self.server_port += 1
-                            retry = True
-                            break
-                        self.fail("failed to start daemon: %d" % result)
-                    if time.time() > deadline:
-                        self.log("distccd log before pidfile timeout:\n%s" %
-                                 self._readDaemonLog())
-                        self.killDaemon()
-                        self.server_port += 1
-                        retry = True
-                        break
-                    time.sleep(0.2)
-                if retry:
-                    continue
-                self.add_cleanup(self.killDaemon)
-                return
-            if retry:
-                continue
-        self.log("distccd log after startup attempts:\n%s" %
-                 self._readDaemonLog())
-        self.fail("failed to start daemon after %d attempts" % max_start_attempts)
+        distccd writes the pidfile only after it has bound the port
+        (src/dparent.c), and the pidfile lies in this test's own
+        directory, so it proves that this daemon holds the port. A daemon
+        that neither binds nor exits within the deadline fails the test
+        with its log instead of moving on to the next port."""
+        self.server_port = port
+        try:
+            os.remove(self.daemon_pidfile)
+        except OSError as e:
+            if e.errno != errno.ENOENT:
+                raise
+        cmd = (self.distccd() +
+               "--no-detach --daemon --verbose --log-file %s --pid-file %s "
+               "--port %d --listen 127.0.0.1 --allow 127.0.0.1 "
+               "--enable-tcp-insecure --sysroot %s" %
+               (_ShellSafe(self.daemon_logfile),
+                _ShellSafe(self.daemon_pidfile),
+                port,
+                _ShellSafe(self.daemon_sysroot)))
+        self.pid = self.runcmd_background(cmd)
+        deadline = time.time() + 30
+        while not os.path.exists(self.daemon_pidfile):
+            result = self._collectDaemonStartupFailure()
+            if result is not None:
+                return result
+            if time.time() > deadline:
+                self.log("distccd log before pidfile timeout:\n%s" %
+                         self._readDaemonLog())
+                self.killDaemon()
+                self.fail("daemon on port %d wrote no pidfile within 30s" %
+                          port)
+            time.sleep(0.2)
+        return 0
 
     def killDaemon(self):
         # Terminate the process specified by the pidfile.  That should kill
@@ -2629,9 +2623,9 @@ class AutogroupNicenessPrivilegeDrop_Case(WithDaemon_Case):
     DROP_USER = "nobody"
     NICE_VALUE = -5
 
-    def _enter_rundir(self):
+    def rundir_parent(self):
         """Root the scratch directory under /tmp instead of comfychair's
-        default '<checkout>/_testtmp/<class name>'.
+        default run root under '<checkout>/_testtmp'.
 
         This test needs real root to run, so every directory it creates
         starts out root-owned; granting a dropped-privilege account
@@ -2646,16 +2640,13 @@ class AutogroupNicenessPrivilegeDrop_Case(WithDaemon_Case):
         ancestor-traversal logic below almost never needs to touch anything
         this test doesn't itself own and remove again on cleanup.
         """
-        self.basedir = os.getcwd()
-        self.add_cleanup(self._restore_directory)
-        self.rundir = tempfile.mkdtemp(prefix='distccd-autogroup-niceness-')
-        self.tmpdir = os.path.join(self.rundir, 'tmp')
-        os.makedirs(self.tmpdir)
-        os.chdir(self.rundir)
+        self._private_parent = tempfile.mkdtemp(
+            prefix='distccd-autogroup-niceness-')
         self.add_cleanup(self._remove_rundir)
+        return self._private_parent
 
     def _remove_rundir(self):
-        """Cleanup for _enter_rundir()'s tempfile.mkdtemp() scratch tree.
+        """Cleanup for rundir_parent()'s tempfile.mkdtemp() scratch tree.
 
         Cleanups run in LIFO order (test/comfychair.py's apply_cleanups()),
         so this runs before _restore_directory's chdir back to basedir --
@@ -2664,7 +2655,7 @@ class AutogroupNicenessPrivilegeDrop_Case(WithDaemon_Case):
         depend on any process's cwd being inside it, and the next cleanup
         step chdir()s via the absolute self.basedir path, not a relative
         one, so it does not depend on the old cwd resolving to anything."""
-        shutil.rmtree(self.rundir, ignore_errors=True)
+        shutil.rmtree(self._private_parent, ignore_errors=True)
 
     def setup(self):
         self.require_root()
@@ -2773,8 +2764,8 @@ class AutogroupNicenessPrivilegeDrop_Case(WithDaemon_Case):
         if changed:
             self.add_cleanup(lambda: self._restore_ancestor_modes(changed))
 
-    def startDaemon(self):
-        """Root-only variant of WithDaemon_Case.startDaemon().
+    def enterDaemonDirs(self):
+        """Root-only extension of WithDaemon_Case.enterDaemonDirs().
 
         distccd drops privileges to self.DROP_USER (dcc_discard_root())
         *before* opening its log file and writing its pidfile (src/daemon.c's
@@ -2801,33 +2792,15 @@ class AutogroupNicenessPrivilegeDrop_Case(WithDaemon_Case):
         self._ensure_ancestors_traversable(
             self.daemon_sysroot, drop_pw.pw_uid, drop_pw.pw_gid)
 
-        old_tmpdir = os.environ['TMPDIR']
-        daemon_tmpdir = old_tmpdir + "/daemon_tmp"
-        os.mkdir(daemon_tmpdir)
-        os.chown(daemon_tmpdir, drop_pw.pw_uid, drop_pw.pw_gid)
-        os.environ['TMPDIR'] = daemon_tmpdir
-        os.mkdir("daemon")
-        os.chown("daemon", drop_pw.pw_uid, drop_pw.pw_gid)
-        os.chdir("daemon")
+        WithDaemon_Case.enterDaemonDirs(self)
+        # The base method left TMPDIR at the daemon's own tmp directory and
+        # the working directory at the daemon's own directory.
+        os.chown(os.environ['TMPDIR'], drop_pw.pw_uid, drop_pw.pw_gid)
+        os.chown(".", drop_pw.pw_uid, drop_pw.pw_gid)
         # self.daemon_pidfile/self.daemon_logfile are absolute paths under
         # self.daemon_sysroot (the directory this test case started in,
         # before the chdir above) -- that directory is still root-owned too.
         os.chown(self.daemon_sysroot, drop_pw.pw_uid, drop_pw.pw_gid)
-        try:
-            while 1:
-                cmd = self.daemon_command()
-                result, out, err = self.runcmd_unchecked(cmd)
-                if result == 0:
-                    break
-                elif result == EXIT_BIND_FAILED:
-                    self.server_port += 1
-                    continue
-                else:
-                    self.fail("failed to start daemon: %d" % result)
-            self.add_cleanup(self.killDaemon)
-        finally:
-            os.environ['TMPDIR'] = old_tmpdir
-            os.chdir("..")
 
     def daemon_command(self):
         """Root, negative --nice, and --user together are what makes the
@@ -3399,14 +3372,13 @@ class HostSelectionAlgorithm_Case(CompileHello_Case):
         self.daemon_a_logfile = os.path.join(os.getcwd(), "daemon_a.log")
         self.daemon_b_pidfile = os.path.join(os.getcwd(), "daemon_b.pid")
         self.daemon_b_logfile = os.path.join(os.getcwd(), "daemon_b.log")
-        self.port_a = DISTCC_TEST_PORT
-        self.port_b = DISTCC_TEST_PORT + 1
-
-        self._start_daemon(self.port_a, self.daemon_a_pidfile,
-                           self.daemon_a_logfile)
-        self._start_daemon(self.port_b, self.daemon_b_pidfile,
-                           self.daemon_b_logfile)
+        self.port_a = self._start_daemon(DISTCC_TEST_PORT,
+                                         self.daemon_a_pidfile,
+                                         self.daemon_a_logfile)
         self.add_cleanup(lambda: self._kill_daemon(self.daemon_a_pidfile))
+        self.port_b = self._start_daemon(self.port_a + 1,
+                                         self.daemon_b_pidfile,
+                                         self.daemon_b_logfile)
         self.add_cleanup(lambda: self._kill_daemon(self.daemon_b_pidfile))
 
         os.environ['DISTCC_HOSTS'] = (
@@ -3415,16 +3387,18 @@ class HostSelectionAlgorithm_Case(CompileHello_Case):
         os.environ['DISTCC_VERBOSE'] = '1'
         self.createSource()
 
-    def _start_daemon(self, port, pidfile, logfile):
-        cmd = (self.distccd() +
-               "--verbose --lifetime=60 --daemon --jobs 1 --log-file %s "
-               "--pid-file %s --port %d --allow 127.0.0.1 "
-               "--enable-tcp-insecure" %
-               (_ShellSafe(logfile), _ShellSafe(pidfile), port))
-        result, out, err = self.runcmd_unchecked(cmd)
-        if result != 0:
-            self.fail("failed to start daemon on port %d: %s" %
-                      (port, err))
+    def _start_daemon(self, first_port, pidfile, logfile):
+        """Start one single-job daemon on the first free port from
+        first_port and return the port it bound."""
+        def start_once(port):
+            cmd = (self.distccd() +
+                   "--verbose --lifetime=60 --daemon --jobs 1 --log-file %s "
+                   "--pid-file %s --port %d --allow 127.0.0.1 "
+                   "--enable-tcp-insecure" %
+                   (_ShellSafe(logfile), _ShellSafe(pidfile), port))
+            result, out, err = self.runcmd_unchecked(cmd)
+            return result
+        return _start_daemon_on_free_port(self, first_port, start_once)
 
     def _kill_daemon(self, pidfile):
         """Treat an absent pidfile as an already-stopped test daemon."""
