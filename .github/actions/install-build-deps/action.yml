@@ -1,7 +1,7 @@
 name: Install build/test apt dependencies
 description: >-
   Shared apt package list (issue #362 item 6) for building distcc-ng and
-  running make check -- c-build.yml's Linux matrix leg, nightly-publish.yml,
+  running make check -- c-build.yml's make_check, nightly-publish.yml,
   and package-release.yml all needed the exact same list kept in sync by
   hand. A duplicated dependency list drifts silently: a package added for a
   new build requirement in one file and not the other produces a failure
@@ -41,8 +41,7 @@ runs:
     #   callers with a different build under test can override it without
     #   duplicating this step.
     # From: Issue #493, Issue #479
-    - if: runner.os == 'Linux'
-      shell: bash
+    - shell: bash
       env:
         APT_PACKAGES: ${{ inputs.apt }}
       run: |
