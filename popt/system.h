@@ -26,26 +26,13 @@ void * xrealloc (void * ptr, size_t size);
 
 char * xstrdup (const char *str);
 
-#if !defined(HAVE_STPCPY)
-/* Copy SRC to DEST, returning the address of the terminating '\0' in DEST.  */
-static inline char * stpcpy (char *dest, const char * src) {
-    register char *d = dest;
-    register const char *s = src;
-
-    do
-	*d++ = *s;
-    while (*s++ != '\0');
-    return d - 1;
-}
-#endif
-
 /* Memory allocation via macro defs to get meaningful locations from mtrace() */
 #if defined(HAVE_MCHECK_H) && defined(__GNUC__)
 #define	vmefail()	(fprintf(stderr, "virtual memory exhausted.\n"), exit(EXIT_FAILURE), NULL)
 #define	xmalloc(_size) 		(malloc(_size) ? : vmefail())
 #define	xcalloc(_nmemb, _size)	(calloc((_nmemb), (_size)) ? : vmefail())
 #define	xrealloc(_ptr, _size)	(realloc((_ptr), (_size)) ? : vmefail())
-#define xstrdup(_str)   (strcpy((malloc(strlen(_str)+1) ? : vmefail()), (_str)))
+#define xstrdup(_str)   (strdup(_str) ? : vmefail())
 #else
 #define	xmalloc(_size) 		malloc(_size)
 #define	xcalloc(_nmemb, _size)	calloc((_nmemb), (_size))

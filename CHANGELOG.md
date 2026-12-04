@@ -145,6 +145,21 @@ See `doc/release-versioning.md` for the full versioning and release process.
   `ubuntu-latest` CI runner) and other distributions with glibc 2.43.
   Neither function writes through the pointer; behavior is unchanged.
 
+- **`popt/`**: the bundled fallback tree is updated from
+  `wiki-mod/popt-ng@5f853169` (1.19.1) to `wiki-mod/popt-ng@668f4c94`
+  (1.19.2), byte-identical copies of its `src/` files. popt-ng replaced
+  every unbounded `stpcpy`/`strcpy`/`strcat`/`sprintf` write with
+  `POPT_asprintf()` or a length-bounded `memcpy()`, took upstream popt's
+  allocating-printf fix for buffer overflows in `--help` output, and
+  `poptConfigFileToString()` no longer drops the last character of a final
+  line without a newline. The bundled popt is what the Alpine packages and
+  the release image build (`--without-system-popt`). distcc-ng's build was
+  not affected by popt-ng's `secure_getenv()` regression: `configure.ac`
+  sets `-D_GNU_SOURCE` and probes `secure_getenv`, so `popt/system.h` maps
+  `getenv()` to it. `c-build.yml`'s `popt_vendor_check` now names the new
+  commit and checks the bounded appends in `poptConfigFileToString()`
+  that replace the old buffer-doubling code.
+
 - **`popt/`**: the bundled fallback tree now vendors from `wiki-mod/popt-ng`
   (this fork's own maintained fork of `rpm-software-management/popt`,
   pinned to an exact commit) instead of that project's four-year-old

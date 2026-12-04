@@ -353,7 +353,7 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - name: Vendored version marker matches what this repo claims to ship
         run: |
-          test "$(cat popt/POPT_VERSION)" = "wiki-mod/popt-ng@5f853169618cdd8fb42d6550a683c864d94d7617 (1.19.1)" \
+          test "$(cat popt/POPT_VERSION)" = "wiki-mod/popt-ng@668f4c94bc2cea6a0bd52dcaa131fea4b53e03a9 (1.19.2)" \
             || { echo "::error::popt/POPT_VERSION does not match the pinned wiki-mod/popt-ng commit -- has the vendored tree been swapped without updating the marker?"; exit 1; }
           # What: Checks for poptJlu32lpair in popt/poptint.h.
           # Why: It only exists in upstream popt's modern (post-1.7)
@@ -384,8 +384,12 @@ jobs:
             || { echo "::error::popt/popt.c is missing the CVE-2026-18739 off-by-one fix in poptStuffArgs -- vendored tree may have reverted to a pre-fix popt-1.19-release copy"; exit 1; }
           grep -q "calloc((size_t)nb + 1, sizeof(\*b))" popt/poptconfig.c \
             || { echo "::error::popt/poptconfig.c is missing the transposed-calloc-args fix in poptReadFile -- vendored tree may have reverted to a pre-fix copy"; exit 1; }
-          test "$(grep -cF 'maxargvlen = argvlen * 2;' popt/poptparse.c)" -eq 2 \
-            || { echo "::error::popt/poptparse.c is missing the CVE-2026-18743 allocation fixes in poptConfigFileToString -- vendored tree may have reverted to a pre-fix copy"; exit 1; }
+          sed -n '/^int poptConfigFileToString(/,/^}/p' popt/poptparse.c > /tmp/poptConfigFileToString.c
+          if [ "$(grep -cF 'POPT_asprintf(&t, "%s --%s' /tmp/poptConfigFileToString.c)" -ne 2 ] \
+              || grep -qF 'strcat(argstr' /tmp/poptConfigFileToString.c; then
+            echo "::error::popt/poptparse.c is missing the CVE-2026-18743 fix in poptConfigFileToString (both appends via POPT_asprintf, no strcat on argstr) -- vendored tree may have reverted to a pre-fix copy"
+            exit 1
+          fi
       - uses: $/.github/actions/install-build-deps
         with:
           # What: Same package set as popt_fallback_build (no libpopt-dev).
