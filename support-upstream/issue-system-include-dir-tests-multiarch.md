@@ -1,7 +1,7 @@
 # `SystemIncludeDirectories_Case` and its C++ variant never run on multiarch systems (hard-coded `/usr/include/sys/types.h`)
 
 **Fork issue:** none filed
-**Fixed by:** branch [`dev/testsuite-run-isolation`](https://github.com/wiki-mod/distcc-ng/tree/dev/testsuite-run-isolation) (pull request not yet opened)
+**Fixed by:** [wiki-mod/distcc-ng#676](https://github.com/wiki-mod/distcc-ng/pull/676)
 **Upstream location:** `test/testdistcc.py`, `SystemIncludeDirectories_Case.compileOpts()` (lines 1194-1202) and `CPlusPlus_SystemIncludeDirectories_Case.compileOpts()` (lines 1225-1233)
 **Checked against upstream commit:** [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (`master`, checked 2026-12-02)
 **Searched upstream issues/PRs for:** `multiarch`, `SystemIncludeDirectories` — found

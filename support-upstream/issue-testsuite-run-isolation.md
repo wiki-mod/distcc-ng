@@ -1,7 +1,7 @@
 # `make -j check` and concurrent test runs share `_testtmp/<test>` and port 42000
 
 **Fork issue:** none filed
-**Fixed by:** branch [`dev/testsuite-run-isolation`](https://github.com/wiki-mod/distcc-ng/tree/dev/testsuite-run-isolation) (pull request not yet opened)
+**Fixed by:** [wiki-mod/distcc-ng#676](https://github.com/wiki-mod/distcc-ng/pull/676)
 **Upstream location:** `test/comfychair.py`, `TestCase._enter_rundir()`; `test/testdistcc.py`, `DISTCC_TEST_PORT`, `WithDaemon_Case.startDaemon()`, `NoDetachDaemon_Case.startDaemon()`, `Compile_c_Case.runtest()`; `Makefile.in`, `maintainer-check`
 **Checked against upstream commit:** [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (`master`, checked 2026-12-02)
 **Searched upstream issues/PRs for:** `_testtmp`, `make -j check`, `parallel make check`, `DISTCC_TEST_PORT`, `testdistcc port`, `Compile_c_Case`, `NoDetachDaemon` -- no report of the shared directory or the shared port. Related: [distcc/distcc#522](https://github.com/distcc/distcc/issues/522) (open, `NoDetachDaemon_Case` fails on Linux, cause not stated there) and [distcc/distcc#594](https://github.com/distcc/distcc/pull/594) (closed, not merged, no-detach test harness waits).
