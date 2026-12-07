@@ -34,7 +34,7 @@
 # to "refreshed whenever Dependabot's weekly docker-ecosystem scan
 # (.github/dependabot.yml, now covering this directory too) bumps the
 # pinned digest" -- accepted tradeoff, not an oversight.
-FROM gcr.io/oss-fuzz-base/base-builder@sha256:1f9cf74bc3d7029b528494542f9d9851b256dceed38d3f420989434dc5ae0760
+FROM gcr.io/oss-fuzz-base/base-builder@sha256:2f36f13919efcfbb87199a28374b28cd10f070d6a492594ec1a744b637b56657
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       automake \
