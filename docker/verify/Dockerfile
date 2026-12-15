@@ -20,7 +20,7 @@ ARG DEBIAN_IMAGE=debian@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28
 #   binary can carry a stale, CVE-affected stdlib version that only a
 #   fresh source build fixes.
 # From: Issue #267
-FROM golang@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS actionlint-builder
+FROM golang@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS actionlint-builder
 ARG ACTIONLINT_VERSION=1.7.12
 # What: Uses `set -eu` instead of `set -eo pipefail`.
 # Why: This stage has no SHELL override, so RUN runs under dash, which
