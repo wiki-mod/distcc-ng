@@ -58,7 +58,9 @@ fi
 # What: Extract the one canonical AC_INIT version.
 # Why: Duplicate declarations must not pass as one value.
 # From: #412
-[ -f configure.ac ] && [ ! -L configure.ac ] || fail "expected a regular configure.ac"
+if [ ! -f configure.ac ] || [ -L configure.ac ]; then
+    fail "expected a regular configure.ac"
+fi
 ac_init='^(AC_INIT\(\[distcc-ng\],\[)([^]]*)(\],.*)$'
 stamp="$(LC_ALL=C sed -nE "s/$ac_init/\2:/p" configure.ac)"
 case "$stamp" in
