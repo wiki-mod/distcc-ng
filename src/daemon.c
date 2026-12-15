@@ -365,7 +365,7 @@ int dcc_log_daemon_started(const char *role)
 {
     rs_log_info("%s started (%s %s, built %s %s)",
                 role,
-                PACKAGE_VERSION,
+                DISTCC_BUILD_VERSION,
                 GNU_HOST,
                 __DATE__, __TIME__);
 

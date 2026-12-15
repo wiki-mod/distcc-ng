@@ -143,6 +143,12 @@ and then install them with "rpm -i packaging/*.rpm".
 If your system supports Debian packages, you can build them with "make deb"
 and then install them with "make install-deb".
 
+Pre-built release packages use the Python ABI and system libraries of
+their build distribution. A .deb extension alone does not establish
+compatibility with Debian 13 or another Debian-based distribution. If
+the published package does not match your target, build on that target
+and install the resulting package.
+
 Otherwise, you can use the regular "make install".  But it is preferable
 to install via an RPM or Debian package if possible, because those
 methods will do a bit more of the setup work.

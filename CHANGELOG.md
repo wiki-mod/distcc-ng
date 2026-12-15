@@ -84,6 +84,12 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- Distinguish development builds from exact release-tag builds in the
+  client and server version output, including packaged and container builds.
+- Prevent manual runs on a tag from publishing stable release artifacts.
+- Run the Scorecard action on the supported default branch instead of
+  failing on every push to current_dev.
+
 - Fix server package installation on modern Fedora and minimal Debian.
 
 - Match the packaged Pump extension to its required Python in RPM and DEB.

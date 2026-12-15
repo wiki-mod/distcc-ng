@@ -13,6 +13,7 @@ LABEL org.opencontainers.image.title="distcc-ng builder" \
       org.opencontainers.image.revision="${VCS_REF}"
 
 ENV DEBIAN_FRONTEND=noninteractive
+ARG DISTCC_BUILD_IDENTITY
 WORKDIR /src
 
 # What: Package list adds libelf-dev.
@@ -49,7 +50,7 @@ COPY . .
 #   unpatched.
 # From: PR #504
 RUN ./autogen.sh && \
-    ./configure PYTHON=python3 --prefix=/usr/local --enable-Werror --without-system-popt && \
+    DISTCC_BUILD_IDENTITY="$DISTCC_BUILD_IDENTITY" ./configure PYTHON=python3 --prefix=/usr/local --enable-Werror --without-system-popt && \
     make -j"$(nproc)" && \
     install -D distcc /out/usr/local/bin/distcc && \
     install -D distccd /out/usr/local/bin/distccd && \

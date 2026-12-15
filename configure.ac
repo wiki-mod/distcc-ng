@@ -14,6 +14,43 @@ AC_INIT([distcc-ng],[3.6.6-NG],[https://github.com/wiki-mod/distcc-ng/issues])
 
 AC_CONFIG_HEADERS(src/config.h)
 
+# What: Give the executable a build-specific version.
+# Why: Only a clean exact tag may use a bare version.
+distcc_build_version="$PACKAGE_VERSION+dev.unknown"
+if command -v git >/dev/null 2>&1 &&
+   distcc_srcroot=$(cd "$srcdir" && pwd -P) &&
+   distcc_gitroot=$(git -C "$distcc_srcroot" rev-parse --show-toplevel 2>/dev/null) &&
+   test "$distcc_gitroot" = "$distcc_srcroot" &&
+   distcc_head=$(git -C "$distcc_srcroot" rev-parse --verify HEAD) &&
+   distcc_short=$(git -C "$distcc_srcroot" rev-parse --short=12 HEAD) &&
+   distcc_status=$(git -C "$distcc_srcroot" status --porcelain --untracked-files=normal); then
+    distcc_build_version="$PACKAGE_VERSION+dev.$distcc_short"
+    # What: Exclude configure's one transient file.
+    # Why: The Git status runs while confdefs.h exists.
+    if test "$(pwd -P)" = "$distcc_srcroot" && test "$distcc_status" = '?? confdefs.h'; then
+        distcc_status=
+    fi
+    if test -n "$distcc_status"; then
+        distcc_build_version="$distcc_build_version.dirty"
+    elif ! git -C "$distcc_srcroot" symbolic-ref --quiet HEAD >/dev/null 2>&1 &&
+         distcc_tag=$(git -C "$distcc_srcroot" rev-parse --verify "refs/tags/v$PACKAGE_VERSION^{commit}" 2>/dev/null) &&
+         test "$distcc_head" = "$distcc_tag"; then
+        distcc_build_version="$PACKAGE_VERSION"
+    fi
+fi
+AC_ARG_VAR([DISTCC_BUILD_IDENTITY], [Version from the trusted outer build])
+AS_IF([test -n "$DISTCC_BUILD_IDENTITY"], [
+    case "$DISTCC_BUILD_IDENTITY" in
+      *[[!0-9A-Za-z.+_-]]*) AC_MSG_ERROR([invalid build identity]) ;;
+      "$PACKAGE_VERSION"|"$PACKAGE_VERSION"+dev.*)
+        distcc_build_version="$DISTCC_BUILD_IDENTITY" ;;
+      *) AC_MSG_ERROR([build identity disagrees with package version]) ;;
+    esac
+])
+AC_SUBST([DISTCC_BUILD_VERSION], [$distcc_build_version])
+AC_DEFINE_UNQUOTED([DISTCC_BUILD_VERSION], ["$distcc_build_version"],
+                   [Version displayed by executables])
+
 AC_CANONICAL_HOST
 AC_MSG_CHECKING([if the host system type is Linux])
 is_linux_host=no
