@@ -1,9 +1,6 @@
-# Top-level Makefile(.in) for distcc
 
 # Copyright (C) 2002, 2003, 2004, 2025 by Martin Pool
 
-# Note that distcc no longer uses automake, but this file is still
-# structured in a somewhat similar way.
 
 ## VARIABLES
 
@@ -12,22 +9,21 @@ VERSION = @PACKAGE_VERSION@
 PACKAGE_TARNAME = @PACKAGE_TARNAME@
 SHELL = @SHELL@
 
-# These autoconf variables may contain recursive Make expansions, and
-# so they have to be done here rather than written into config.h.
+# What: Keep substitutions in Make.
+# Why: Values may include recursive Make references.
 
 CFLAGS = @CFLAGS@ @POPT_CFLAGS@
 WERROR_CFLAGS = @WERROR_CFLAGS@
 PYTHON_CFLAGS = @PYTHON_CFLAGS@
-# Set by configure to '-I"$(srcdir)/popt"' only when falling back to the
-# bundled popt copy (see configure.ac); empty when using system libpopt,
-# whose headers are already covered by POPT_CFLAGS/pkg-config.
+# What: Add include flags for bundled popt.
+# Why: System headers are already supplied by pkg-config.
 POPT_INCLUDES = @POPT_INCLUDES@
 
 LDFLAGS = @LDFLAGS@
 CC = @CC@
 CPP = @CPP@
-# We add a few cppflags.  -Isrc is so that config.h can be found in the build
-# directory.  It is before I"$(srcdir)/src" to reflect VPATH semantics.
+# What: Search the build's src directory first.
+# Why: The generated config.h must win in VPATH builds.
 CPPFLAGS = @CPPFLAGS@ ${DIR_DEFS} \
 	   -Isrc -I"$(srcdir)/src" -I"$(srcdir)/lzo" $(POPT_INCLUDES)
 
@@ -62,11 +58,10 @@ include_server_builddir = $(builddir)/_include_server
 INCLUDE_SERVER_BUILD_REQUIRED = no
 INCLUDE_SERVER_CHECKS_STRICT = yes
 
-# These must be done from here, not from autoconf, because they can
-# contain variable expansions written in Make syntax.  Ew.
+# What: Resolve paths in Make.
+# Why: The substitutions may contain Make variables.
 DIR_DEFS = -DLIBDIR="\"${prefix}/lib\"" -DSYSCONFDIR="\"${sysconfdir}\"" -DICONDIR="\"${icondir}\""
 
-# arguments to pkgconfig
 GNOME_PACKAGES = @GNOME_PACKAGES@
 GNOME_CFLAGS = @GNOME_CFLAGS@
 GNOME_LIBS = @GNOME_LIBS@
@@ -80,17 +75,12 @@ INSTALL_PROGRAM = @INSTALL_PROGRAM@
 INSTALL_DATA = @INSTALL_DATA@
 INSTALL_SCRIPT = @INSTALL_SCRIPT@
 
-# RESTRICTED_PATH is a colon separated list of directory names.  It
-# contains the locations of 'make', 'sh', 'gcc', and 'python' for use
-# in installation tests.  This path is used to avoid confusion caused
-# by distcc masquerades on the normal path.  See the
-# 'maintainer-check-no-set-path' target.
+# What: Limit the tools searched by installation tests.
+# Why: Ordinary PATH can include distcc masquerades.
 RESTRICTED_PATH = /usr/local/bin:/bin:/usr/bin
 
-# The DISTCC_INSTALLATION variable is a colon separated list of
-# directory names of possible locations for the installation to be
-# checked.  Change the value of this variable to @bindir@ to check the
-# installation at the location determined by 'configure'.
+# What: Select directories for installation checks.
+# Why: Use the configured bindir to check that prefix.
 DISTCC_INSTALLATION = $(RESTRICTED_PATH)
 
 dist_files =							\
@@ -124,22 +114,16 @@ dist_lzo = lzo/minilzo.c \
 	lzo/lzodefs.h \
 	lzo/.stamp-conf.in
 
-# Bundled popt fallback (see configure.ac): only actually compiled into
-# distccd when configure couldn't find a suitable system libpopt (or
-# --without-system-popt was given), via @BUILD_POPT@ below, but always
-# shipped in a source dist regardless of which path configure picked on
-# the machine that ran `make dist`.
+# What: Include the conditional bundled popt objects.
+# Why: Archives need the fallback even with system popt.
 popt_OBJS = popt/popt.o popt/poptconfig.o popt/popthelp.o \
 	popt/poptparse.o popt/poptint.o
 
 popt_SRC = popt/popt.c popt/poptconfig.c popt/popthelp.c \
 	popt/poptparse.c popt/poptint.c
 
-# popt/lookup3.c is not compiled as its own object: popt/poptint.c
-# #includes it directly (upstream's own build does the same -- see
-# popt's src/Makefile.am, which lists lookup3.c under EXTRA_DIST, not
-# among libpopt_la_SOURCES). It still needs to ship in a source dist and
-# be a dependency of poptint.o so a change to it triggers a rebuild.
+# What: Track lookup3.c as an included source.
+# Why: poptint.c includes it instead of linking an object.
 popt_HEADERS = popt/popt.h popt/poptint.h popt/system.h popt/lookup3.c
 
 popt_EXTRA = popt/README.popt popt/COPYING popt/.stamp-conf.in popt/POPT_VERSION
@@ -200,7 +184,6 @@ include_server_SRC = \
 
 update_distcc_symlinks_PY = update-distcc-symlinks.py
 
-# These are included in the distribution but not installed anywhere.
 dist_extra =							\
 	packaging/RedHat/rpm.spec \
 	packaging/RedHat/logrotate.d/distcc \
@@ -224,16 +207,12 @@ test_SOURCE = test/comfychair.py \
 dist_common = Makefile.in install-sh configure configure.ac \
 	config.guess config.sub mkinstalldirs autogen.sh
 
-# It seems a bit unnecessary to ship patches in the released tarballs.
-# People who are so keen as to apply unsupported patches ought to use
-# CVS, or at least get them from the list.
 dist_patches =
 
 TAR = tar
 GZIP_BIN = gzip
-# This is set on the environment, and automatically read by gzip.
-# This way we always get best compression, even when gzip is run in a
-# script we call, rather than being called by us directly.
+# What: Pass compression settings through the environment.
+# Why: Nested scripts can execute gzip independently.
 GZIP = -9v
 BZIP2_BIN = bzip2
 
@@ -299,7 +278,6 @@ lsdistcc_obj = src/lsdistcc.o 						\
 	src/rslave.o src/snprintf.o                                     \
 	lzo/minilzo.o
 
-# Objects that need to be linked in to build monitors
 mon_obj =								\
 	src/cleanup.o							\
 	src/filename.o							\
@@ -325,9 +303,8 @@ h_hosts_obj = src/h_hosts.o $(common_obj)
 h_ssh_obj = src/h_ssh.o $(common_obj) src/ssh.o
 h_argvtostr_obj = src/h_argvtostr.o $(common_obj)
 h_strip_obj = src/h_strip.o $(common_obj) src/strip.o
-# src/dopt.o needs popt, same as distccd_obj above: pull in the bundled
-# popt objects here too when configure fell back to them, or this test
-# helper fails to link with undefined poptGetContext()/etc. references.
+# What: Link the dopt helper with the popt fallback.
+# Why: dopt.o references popt even in the test helper.
 h_dopt_obj = src/h_dopt.o $(common_obj) src/dopt.o src/access.o @BUILD_POPT@
 h_stats_obj = src/h_stats.o src/h_stats_stats.o $(common_obj) src/srvnet.o \
 	      src/access.o
@@ -341,20 +318,14 @@ h_compile_obj = src/h_compile.o $(common_obj) src/compile.o src/timefile.o \
 	        src/clirpc.o src/include_server_if.o src/state.o src/where.o \
 		src/ssh.o src/strip.o src/cpp.o @AUTH_DISTCC_OBJS@
 h_getline_obj = src/h_getline.o $(common_obj)
-# No common_obj: pathsafety.c is deliberately dependency-free (see its file
-# comment), so this test binary links only the two objects it needs.
+# What: Link only the two pathsafety test objects.
+# Why: pathsafety.c has no common-object dependency.
 h_pathsafety_obj = src/h_pathsafety.o src/pathsafety.o
-# End-to-end harness for the server-side multi-file receive path: pulls in
-# the real src/srvrpc.o (which is otherwise only in distccd_obj) on top of
-# common_obj so dcc_r_many_files() itself can be driven from testdistcc.py.
-# Also needs src/dopt.o (for the real opt_job_file_mode default, rather than
-# a duplicated literal) and, transitively, src/access.o + @BUILD_POPT@ --
-# same extra dependencies dopt.o already needs in h_dopt_obj above, since
-# dopt.c itself calls dcc_parse_mask() (access.c) and uses popt directly.
+# What: Link the actual receive path into the test helper.
+# Why: Use real job defaults and dependencies, not copies.
 h_srvrpc_obj = src/h_srvrpc.o src/srvrpc.o $(common_obj) src/dopt.o \
                src/access.o @BUILD_POPT@
 
-# All source files, for the purposes of building the distribution
 SRC =	src/stats.c							\
 	src/access.c src/arg.c src/argutil.c				\
 	src/auth_common.c src/auth_distcc.c src/auth_distccd.c		\
@@ -440,17 +411,10 @@ MEN = $(man1_MEN)
 gnome_data = gnome/distccmon-gnome.png	\
 	gnome/distccmon-gnome.desktop
 
-# You might think that distccd ought to be in sbin, because it's a
-# daemon.  It is a grey area.  However, the Linux Filesystem Hierarchy
-# Standard (FHS 2.2) says that sbin is for programs "used exclusively
-# by the system administrator".
+# What: Install distccd in the executable directory.
+# Why: SSH-modes can run it from a non-root PATH.
 
-# distccd will often be used by non-root users, and when we support
-# ssh it will be somewhat important that it be found in their default
-# path.  Therefore on balance it seems better to put it in bin/.
 
-# Package maintainers can override this if absolutely necessary, but I
-# would prefer that they do not. -- mbp
 
 bin_PROGRAMS = \
 	distcc@EXEEXT@ \
@@ -509,11 +473,11 @@ check_include_server_PY = \
 
 .PHONY: all include-server
 
-## NOTE: "all" must be the first (default) rule, aside from patterns.
+# What: Keep all ahead of other ordinary targets.
+# Why: GNU Make uses the first rule as the default.
 
 all: $(bin_PROGRAMS) $(sbin_PROGRAMS) pump include-server
 
-#  src/config.h.in is used by config.status
 Makefile: Makefile.in src/config.h.in config.status
 	./config.status
 
@@ -521,15 +485,8 @@ Makefile: Makefile.in src/config.h.in config.status
 ######################################################################
 ## BUILD targets
 
-# We would like to detect when config.h.in has changed: this should trigger
-# config.status to be rerun. But if the config.h file actually does not change
-# as a result of running config.status (a feature of autoconf), then
-# config.status will be rerun every time. That's confusing. So, the rule
-#
-# src/config.h: src/config.h.in
-#        ./config.status
-#
-# is not sufficient.
+# What: Track configure inputs through the stamp.
+# Why: The unchanged header would retrigger a bare rule.
 
 src/config.h: src/config.h.stamp
 
@@ -541,26 +498,10 @@ src/config.h.stamp: src/config.h.in
 pump: pump.in config.status
 	./config.status
 
-# Grab the dependency files generated by gcc's -MD option.
 -include */*.d
 
-# The bundled popt/*.c is third-party code we don't want to hold to this
-# tree's own -Werror/-Wall standard: it only gets compiled at all when
-# configure fell back to it (see @BUILD_POPT@ above), and we don't want an
-# upstream popt warning to break -Werror builds of distccd on a system that
-# merely lacks a packaged libpopt.
-# POPT_SYSCONFDIR is popt's own build-time default for where to look for its
-# system-wide /etc/popt config file (poptReadDefaultConfig() in
-# popt/poptconfig.c); upstream's own configure.ac defines it from
-# $(sysconfdir), so reuse the same directory this tree already resolves
-# SYSCONFDIR to (DIR_DEFS above) rather than inventing a second value.
-# PACKAGE is popt/popthelp.c's own gettext translation-domain string
-# (poptHelpOptions2); this fork's configure.ac uses plain AC_INIT rather
-# than AM_INIT_AUTOMAKE, so it never defines the automake-only PACKAGE
-# macro other code usually gets for free. NLS itself is intentionally not
-# wired up for this bundled tree (see popt/README.popt), so the value
-# here is never actually looked up at runtime -- it only needs to be a
-# valid string literal for popt's own source to compile as shipped.
+# What: Build bundled popt with its own flags.
+# Why: Vendor warnings must not break fallback builds.
 $(popt_OBJS): CFLAGS += -Wno-unused -Wno-unused-parameter -DPOPT_SYSCONFDIR="\"$(sysconfdir)\"" -DPACKAGE="\"distcc\""
 
 distcc@EXEEXT@: $(distcc_obj)
@@ -666,11 +607,8 @@ distccmon-gnome@EXEEXT@: $(mon_obj) $(gnome_obj)
 		$(mon_obj) $(gnome_obj) \
 		$(LIBS) $(GNOME_CFLAGS) $(GNOME_LIBS)
 
-# The include-server is a python app, so we use Python's build system.  We pass
-# the distcc version, the source location, the CPP flags (for location of the
-# includes), and the build location.  Keep a configurable strict mode because
-# some packaging paths intentionally tolerate builds without include-server,
-# while maintainer checks must fail if no include-server was actually built.
+# What: Build the include server with the chosen Python.
+# Why: Strict builds must not skip missing Pump support.
 include-server:
 	if test -z "$(PYTHON)" || test "$(PYTHON)" = ":"; then	\
 	  if test "$(INCLUDE_SERVER_BUILD_REQUIRED)" = "yes"; then \
@@ -699,13 +637,10 @@ include-server:
 
 .PHONY: dist distcheck dist-sign dist-files
 
-# The sub-targets copy (and if necessary, build) various files that
-# have to go into the tarball.  They also create necessary directories
-# -- bear in mind that they might be run in parallel.
+# What: Set up the source archive via prerequisites.
+# Why: Parallel targets need their own directories.
 
-# This looks a bit gross to me, but it's not as bad as it might be :-/
 
-# TODO(csilvers): add 'make rpm' and 'make deb'.
 
 dist:
 	-rm -fr "$(distdir)"
@@ -718,11 +653,8 @@ dist:
 	rm -f "$(tarball)"
 	rm -fr "$(distdir)"
 
-# We create two new directories: one for the build and one to install,
-# and make sure we can build and install from different directories
-# than the source directory.  Then we run a "make distclean" and
-# verify it got rid of everything not in the tarball by deleting every
-# file mentioned in the tarball, and then making sure nothing is left.
+# What: Test a build and install outside the source tree.
+# Why: Distclean must leave only the original archive.
 distcheck: dist
 	[ ! -d +distcheck ] || chmod -R u+w +distcheck
 	rm -rf '+distcheck'
@@ -751,8 +683,8 @@ distcheck: dist
 dist-sign:
 	gpg -a --detach-sign "$(tarball_bz2)"
 
-# For the dirs we copy, we don't want to copy control files like '.cvs'.
-# We use find for this; if 'find' doesn't work, just don't worry about it.
+# What: Skip control files while copying directories.
+# Why: VCS metadata does not belong in source archives.
 dist-files: $(dist_files)
 	for f in $(dist_files) $(dist_dirs); do \
 	  mkdir -p "$(distdir)"/`dirname "$$f"` || exit 1; \
@@ -799,17 +731,8 @@ check_programs: $(check_PROGRAMS) $(bin_PROGRAMS)
 
 TESTDISTCC_OPTS =
 
-# This target is for internal use by distcc-maintainer-check and
-# distcc-installcheck.  These rules differ only in their choice of the value of
-# PATH to use.  PATH must be set appropriately so that python, distcc binaries,
-# gcc, and those of the check_PROGRAMS, can be found on PATH.  This is done in
-# the call of this target through use of the variable RESTRICTED_PATH.
-#
-# The more prominent of these conditions are checked explicitly checked below.
-#
-# TODO(klarlund): the outermost if assumes that the include-server target may be
-# satisfied w/o actually building an include server (or rather the C extension);
-# this logic needs to be verified or amended.
+# What: Run source or installed tools via restricted PATH.
+# Why: The caller supplies matching binaries and Python.
 maintainer-check-no-set-path: pump
 	@if ! $(PYTHON) -c 'import sys; print(sys.version)'; then \
 	  echo "WARNING: python not found; tests skipped"; \
@@ -832,11 +755,8 @@ distcc-maintainer-check: check_programs
 	 $(MAKE) PATH="`pwd`:$(RESTRICTED_PATH)" \
 	   TESTDISTCC_OPTS="$(TESTDISTCC_OPTS)" maintainer-check-no-set-path
 
-# If the include server extension module was built, then run the include server
-# tests.  Strict mode fails when the extension build directory is missing because
-# a successful skip can hide that no include server tests actually ran.  The
-# executed-test counter protects against an accidentally empty test list.
-# TODO(csilvers): keep track of failures instead of exiting on the first one.
+# What: Check the built include-server extension.
+# Why: Strict mode rejects an unrun or empty test suite.
 include-server-maintainer-check: INCLUDE_SERVER_BUILD_REQUIRED = $(INCLUDE_SERVER_CHECKS_STRICT)
 include-server-maintainer-check: include-server
 	@if ! test -d "$(include_server_builddir)"; then \
@@ -870,7 +790,6 @@ include-server-maintainer-check: include-server
 	    (echo "No include-server tests were run." 1>&2 && exit 1); \
 	fi
 
-# Do distcc-maintainer-check in pump-mode, if possible.
 pump-maintainer-check: pump include-server check_programs
 	@if [ -d "$(include_server_builddir)" ]; then \
 	  DISTCC_HOSTS='<invalid>,cpp,lzo' \
@@ -882,9 +801,6 @@ pump-maintainer-check: pump include-server check_programs
 	        distcc-maintainer-check; \
 	fi
 
-# Do distcc-maintainer-check, for non-pumped distcc, and try the include_server
-# check to check the include server's behavior, if applicable.  If the include
-# server exists, then carry out distcc-maintainer-check in pump-mode.
 maintainer-check: distcc-maintainer-check include-server-maintainer-check \
 	pump-maintainer-check
 
@@ -896,24 +812,17 @@ check:
 	   $(MAKE) distcc-maintainer-check; \
 	fi
 
-# Runs the tests in lzo-mode.
 lzo-check:
 	$(MAKE) TESTDISTCC_OPTS=--lzo maintainer-check
 
-# Runs the tests with valgrind.
 valgrind-check:
 	$(MAKE) TESTDISTCC_OPTS=--valgrind maintainer-check
 
-# The following target is useful for running a single test at a time.
-# Sample usage:
-#    make TESTNAME=Lsdistcc_Case single-test
-#    make TESTNAME=Lsdistcc_Case TESTDISTCC_OPTS=--valgrind single-test
-TESTNAME = NoDetachDaemon_Case  # Override this with the desired test.
+TESTNAME = NoDetachDaemon_Case
 single-test: check_programs
 	PATH="`pwd`:$(RESTRICTED_PATH)" \
 	    $(PYTHON) "$(srcdir)/test/onetest.py" $(TESTDISTCC_OPTS) $(TESTNAME)
 
-# Run a single test in pump-mode.
 pump-single-test: pump include-server check_programs
 	DISTCC_HOSTS='<invalid>,cpp,lzo' \
 	    "$(builddir)/pump" \
@@ -928,7 +837,6 @@ pump-single-test: pump include-server check_programs
 .PHONY: pump-installcheck distcc-installcheck maintainer-installcheck
 .PHONY: installcheck verify-binaries-installcheck daemon-installcheck
 
-# Verify that DISTCC_INSTALLATION contains the expected set of binaries.
 verify-binaries-installcheck:
 	@echo "Locating binaries in" \
 	      "DISTCC_INSTALLATION='$(DISTCC_INSTALLATION)'"
@@ -944,15 +852,14 @@ verify-binaries-installcheck:
 	done
 	@echo "**********************************************************"
 
-# Lookup distcc programs to be checked in $(DISTCC_INSTALLATION).  The
-# check_PROGRAMS binaries, however, are to be found in $(builddir).
+# What: Test installed distcc and build-tree helpers.
+# Why: Helper binaries are not installed with distcc.
 distcc-installcheck: $(check_PROGRAMS)
 	BUILDDIR=`cd "$(builddir)" && pwd`; \
 	PATH="$(DISTCC_INSTALLATION):$$BUILDDIR:$(RESTRICTED_PATH)" \
 	  TESTDISTCC_OPTS="$(TESTDISTCC_OPTS)" \
 	  $(MAKE) maintainer-check-no-set-path
 
-# Check the installation to see whether pump-mode works.
 pump-installcheck:
 	which_loc=`which which`; \
 	pump_loc=`PATH="$(DISTCC_INSTALLATION)" "$$which_loc" pump`; \
@@ -962,14 +869,8 @@ pump-installcheck:
 	      RESTRICTED_PATH="$(RESTRICTED_PATH)" \
               TESTDISTCC_OPTS=--pump distcc-installcheck; \
 
-# "make maintainer-installcheck" verifies the currently installed version in
-# RESTRICTED_PATH.  It does not have the "install" target as a dependency so
-# that you can can check an installation that is installed via some different
-# method (e.g. rpm or debian package).  You must specify the location of such an
-# installation by overriding the value of DISTCC_INSTALLATION.
-#
-# The maintainer-installcheck does not run the include server unit tests;
-# but the integration tests in 'test' are run in pump mode.
+# What: Verify an existing installation, with Pump.
+# Why: RPM and DEB installs need no source install step.
 maintainer-installcheck: verify-binaries-installcheck distcc-installcheck \
 	pump-installcheck
 
@@ -984,17 +885,12 @@ installcheck:
 	   false; \
 	fi
 
-# This tests that the distcc daemon is running, and that it and distcc
-# and the pump script have been installed correctly, by compiling a simple
-# hello world program with distcc and distcc-pump.
-# This can be used after "make install-deb".
-#
-# This uses distcc from your PATH and (for the first test)
-# may use DISTCC_HOSTS from your environment or /etc/distcc/hosts.
-#
-# This test might fail if the --allow options passed to distccd
-# (which may be set in the /etc/distcc/clients.allow file)
-# do not include 127.0.0.1.
+# What: Compile through the installed client and daemon.
+# Why: Daemon access must permit the loopback address.
+# What: Select the installed Pump executable.
+# Why: Debian packages name it distcc-pump.
+# From: #485
+daemon-installcheck: PUMP ?= pump
 daemon-installcheck:
 	mkdir -p _testtmp && \
 	    dir=`mktemp -d _testtmp/daemon-installcheck.XXXXXX` && \
@@ -1006,7 +902,7 @@ daemon-installcheck:
 	    test -f hello.o && \
 	    rm -f hello.o && \
 	    DISTCC_POTENTIAL_HOSTS=127.0.0.1 DISTCC_FALLBACK=0 \
-	        pump distcc $(CC) $(CFLAGS) -c hello.c -o hello.o && \
+	        $(PUMP) distcc $(CC) $(CFLAGS) -c hello.c -o hello.o && \
 	    test -f hello.o && \
 	    cd ../.. && rm -rf "$$dir"
 
@@ -1017,8 +913,8 @@ daemon-installcheck:
 .PHONY: clean clean-autoconf clean-lzo clean-popt clean-include-server
 .PHONY: maintainer-clean maintainer-clean-autoconf distclean distclean-autoconf
 
-# Also clean binaries which are optionally built. Also remove .d files; old ones
-# may confuse 'make'.
+# What: Clear optional objects and dependency files.
+# Why: Stale dependencies can misdirect later builds.
 clean: clean-autoconf clean-lzo clean-popt clean-include-server
 	rm -f src/*.[od]
 	rm -f test/*.pyc
@@ -1026,7 +922,7 @@ clean: clean-autoconf clean-lzo clean-popt clean-include-server
 	rm -f `echo $(man1_MEN) | sed -e 's/ /.gz /g' -e 's/$$/.gz/'`
 	rm -f $(man_HTML)
 	rm -f distccmon-gnome
-	rm -rf _testtmp  # produced by test/testdistcc.py and daemon-installcheck
+	rm -rf _testtmp
 	rm -rf +distcheck
 	rm -rf "$(include_server_builddir)"
 
@@ -1036,8 +932,8 @@ clean-autoconf:
 clean-lzo:
 	rm -f lzo/*.[od] lzo/testmini
 
-# The bundled popt/*.o files only exist at all when configure chose the
-# fallback build (see @BUILD_POPT@); rm -f is silently a no-op otherwise.
+# What: Clean bundled popt objects when present.
+# Why: System-popt builds do not produce these files.
 clean-popt:
 	rm -f popt/*.[od]
 
@@ -1059,7 +955,8 @@ clean-include-server:
 maintainer-clean: distclean \
 	maintainer-clean-autoconf clean
 
-# configure and co are distributed, but not in CVS
+# What: Clean generated distribution inputs.
+# Why: Autoconf outputs are absent from Git.
 maintainer-clean-autoconf:
 	rm -f configure src/config.h.in
 
@@ -1077,14 +974,20 @@ distclean: distclean-autoconf clean
 
 .PHONY: rpm deb install-deb
 
+# What: Export the configured Python ABI for packaging.
+# Why: Both formats ship the same native Pump extension.
+rpm deb: export DISTCC_PACKAGE_PYTHON_VERSION = @PYTHON_VERSION@
+
 rpm: dist packaging/rpm.sh packaging/RedHat/rpm.spec
 	cd packaging && ./rpm.sh $(PACKAGE) $(VERSION)
 
-# This uses the output of 'make rpm' to convert rpm files to deb files
+# What: Convert the previously built RPMs to DEB.
+# Why: Both formats must contain the same build.
 deb: rpm packaging/deb.sh
 	cd packaging && ./deb.sh $(PACKAGE) $(VERSION) *.rpm
 
-# We copy .deb files to /tmp to avoid problems with NFS root_squash.
+# What: Stage DEBs in /tmp for installation.
+# Why: Root-squashed NFS can block package reads.
 install-deb: deb
 	tmpdir=`mktemp -d /tmp/distcc-install-deb-XXXXXX` && \
 	cp packaging/*.deb $$tmpdir && \
@@ -1092,7 +995,6 @@ install-deb: deb
 	sudo dpkg -i $(deb_glob_pattern) && \
 	rm -rf $$tmpdir
 
-# deb creates rpm files first, which in turn creates .gz files
 alldist: deb
 	@echo dist files created:
 	@ls -1 "$(tarball_gz)" "$(tarball_bz2)"
@@ -1105,8 +1007,6 @@ alldist: deb
 .PHONY: install-man install-doc install-example install-gnome-data
 .PHONY: install-conf
 
-# TODO: Allow root directory to be overridden for use in building
-# packages.
 
 showpaths:
 	@echo "'make install' will install distcc as follows:"
@@ -1119,8 +1019,8 @@ showpaths:
 	@echo "  application file     $(DESTDIR)$(desktopdir)"
 
 
-# install-sh can't handle multiple arguments, but we don't need any
-# tricky features so mkinstalldirs and cp will do
+# What: Install the files with mkinstalldirs and cp.
+# Why: install-sh cannot take multiple sources.
 
 install: showpaths install-doc install-man install-programs \
 	install-include-server install-example @INSTALL_GNOME@ install-conf
@@ -1135,22 +1035,8 @@ install-programs: $(bin_PROGRAMS) $(sbin_PROGRAMS)
 	  $(INSTALL_PROGRAM) "$$p" "$(DESTDIR)$(sbindir)" || exit 1; \
 	done
 
-# See comments for the include-server target.  Also, we work around an issue in
-# the change_root function of distutils/utils.py that turns the absolute prefix
-# into a relative reference if the root is the empty string: we absolutize the
-# destination directory in order to substitute '/' for the empty prefix (the
-# default) when defining the '--root' parameter.
-# The final complex issue involves installing pump.  pump wants to
-# know the installed-location of include_server.py.  The only way to
-# tell is to have setup.py install it, and then look what it says (via
-# the --record output).  So when installing pump, we look at the
-# --record output and modify the installed pump to have that location.
-# Note: --record output is inconsistent (buggy?) and sometimes leaves out
-# the leading slash in $prefix, even though we require prefix start with
-# a slash.  We use sed to add it back in at cp time.
-# Also, on Cygwin the --record output is in DOS text file format (CR LF
-# line endings), so we need to convert it from DOS text file format to
-# Unix text file format (LF line endings); we use sed for that too.
+# What: Record Pump's installed include-server path.
+# Why: The installer resolves Python-specific paths.
 install-include-server: include-server pump
 	if test -z "$(PYTHON)"; then	\
 	  echo "Not building $@: No suitable python found"; \
@@ -1248,8 +1134,8 @@ install-conf: $(conf_files) $(default_files)
 	  fi;                                                    \
 	done
 
-# For best results, uninstall-example has to run before uninstall-doc,
-# so we clean up the doc subdirectory before cleaning up doc itself.
+# What: Remove examples before uninstalling docs.
+# Why: The example directory lives below the docs.
 
 uninstall: uninstall-man uninstall-programs @UNINSTALL_GNOME@ \
 	uninstall-include-server uninstall-example uninstall-doc uninstall-conf
@@ -1266,9 +1152,8 @@ uninstall-programs:
 	-[ "`basename $(bindir)`" = "$(PACKAGE)" ] && rmdir "$(DESTDIR)$(bindir)"
 	-[ "`basename $(sbindir)`" = "$(PACKAGE)" ] && rmdir "$(DESTDIR)$(sbindir)"
 
-# There's no setup.py --uninstall. :-( So I depend on
-# PYTHON_INSTALL_RECORD being set.  If it was used at --install time,
-# I can use it again to uninstall.
+# What: Uninstall files from the Python install record.
+# Why: setup.py has no uninstall operation.
 uninstall-include-server:
 	if [ -e "$(PYTHON_INSTALL_RECORD)" ]; then              \
 	  cat "$(PYTHON_INSTALL_RECORD)" | xargs rm -fv;        \

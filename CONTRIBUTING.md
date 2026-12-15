@@ -227,9 +227,9 @@ actionlint .github/workflows/*.yml
 ## Release process
 
 Release cuts, versioning, and tagging follow `doc/combined-test-and-release_checklist.md`.
-There is no automated version-bump tooling — the `X.Y.Z` number is always
-a manual maintainer decision, informed by `CHANGELOG.md`'s `[Unreleased]`
-section.
+The maintainer selects the `X.Y.Z` number. The release-cut command stamps that
+choice into `configure.ac` on the local candidate branch before its first push.
+See `POL-RELEASE-01` and `POL-RELEASE-02` for the selection and preparation steps.
 
 ## Security-sensitive changes
 

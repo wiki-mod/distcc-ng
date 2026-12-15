@@ -49,7 +49,7 @@ Allowed status values: `PASS`, `FAIL`, `BLOCKED`, `N/A` (the canonical execution
 | REL-PRECUT-01 | `[Unreleased]` reviewed end-to-end against real PR history since last tag |  | | | |
 | REL-PRECUT-02 | A real, dated `## [X.Y.Z-NG] - YYYY-MM-DD` section exists for every tag since the last checklist run |  | | | |
 | REL-PRECUT-03 | No open unresolved `security`-labeled issue blocking, or a documented maintainer decision to ship anyway |  | | | |
-| REL-PRECUT-04 | `scripts/check-release-version.sh` run for real against the intended tag |  | | | |
+| REL-PRECUT-04 | Version guard passed on the pushed candidate before tagging |  | | | |
 | REL-PRECUT-05 | Every `support-upstream/` entry since last release has file + README row |  | | | |
 | REL-PRECUT-06 | `master`'s copy of every `release:`-event-triggered workflow matches `current_dev`'s |  | | | |
 | REL-PRECUT-07 | Release branch contains no release-only fixes relative to `current_dev` |  | | | |
@@ -73,7 +73,7 @@ Allowed status values: `PASS`, `FAIL`, `BLOCKED`, `N/A` (the canonical execution
 | REL-DOC-02 | Every user-visible change since last release is in `CHANGELOG.md` under a dated section |  | | | |
 | REL-PROMO-01 | Explicit, fresh maintainer approval for this specific promotion |  | | | |
 | REL-PROMO-02 | `git log master..current_dev` actually read |  | | | |
-| REL-PROMO-03 | `current_dev`'s `configure.ac` bumped to next planned version after tagging |  | | | |
+| REL-PROMO-03 | Candidate version stamp verified; no post-tag version bump on `current_dev` |  | | | |
 | REL-PROMO-04 | Changelog-automation commit landed on `current_dev` and is accounted for in this promotion |  | | | |
 
 ### Conditional (fill in only rows whose trigger condition applies to this release's actual diff; otherwise mark the whole block `N/A` once, citing the diff command used)

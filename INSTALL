@@ -162,11 +162,11 @@ and should only be used on trusted networks.
 In TCP mode distccd can run either from inetd or as a standalone
 daemon.  Running standalone is recommended.
 
-If you installed via the debian or RPM package, then the daemon will be
-installed as a service, running as a standalone daemon, and it should get
-started up automatically, so you can skip the rest of this section
-"Starting the daemon".  The rest of this section only applies if you
-installed via "make install".
+The server packages install a legacy startup script. Debian's service
+tools decide whether to start it on installation. The RPM starts it
+only if the legacy Red Hat service tools are installed. Otherwise,
+configure the server locally and start distccd from the command line
+or through your service manager.
 
 To run standalone, run a command like this, either from the command
 line or from the system startup scripts.
