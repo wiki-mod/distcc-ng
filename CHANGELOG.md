@@ -84,6 +84,8 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- Match the packaged Pump extension to its required Python in RPM and DEB.
+
 - **`src/fix_debug_info.c`**: `dcc_fix_debug_info()` now frees the
   slash-padded client path it allocates. distccd leaked
   `strlen(server_path) + 1` bytes per successful pump-mode compile, for

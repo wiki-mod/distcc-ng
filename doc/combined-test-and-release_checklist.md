@@ -97,7 +97,7 @@ It MUST only be updated through an explicit maintainer-approved promotion.
 ### **POL-REF-04** `release/X.Y.Z-NG`
 **Meaning:** `release/X.Y.Z-NG` is the release candidate branch for one release.
 **Requirement:** It MUST originate from `current_dev`.
-The cut MUST use the normal throwaway promotion flow. `current_dev` itself MUST NOT be used directly as the release PR head or base. The release branch MUST NOT become a development branch. A problem discovered during release verification MUST be fixed through the normal `current_dev` development flow rather than by adding a release-only fix, as required by `AGENTS.md` Rule 70. Once the fix has reached `current_dev`, the release branch MUST be re-cut fresh from `current_dev`'s updated tip per Rule 70, rather than developed further on the already-cut branch. The existing release branch MUST NOT be force-pushed or deleted. How a required re-cut is reconciled with that constraint for a specific release is an explicit maintainer decision under Rule 70 and MUST NOT be pre-canonicalized here as a fixed mechanism.
+The cut MUST use the normal throwaway promotion flow. `current_dev` itself MUST NOT be used directly as the release PR head or base. The release branch MUST NOT become a development branch. The version stamp in `POL-RELEASE-02` is release metadata, not a release-only fix. A problem discovered during release verification MUST be fixed through the normal `current_dev` development flow rather than by adding a release-only fix, as required by `AGENTS.md` Rule 70. Once the fix has reached `current_dev`, the release branch MUST be re-cut fresh from `current_dev`'s updated tip per Rule 70, rather than developed further on the already-cut branch. The existing release branch MUST NOT be force-pushed or deleted. How a required re-cut is reconciled with that constraint for a specific release is an explicit maintainer decision under Rule 70 and MUST NOT be pre-canonicalized here as a fixed mechanism.
 **Verification:** See `REL-PRECUT-07`, `REL-PRECUT-08`, and `REL-PRECUT-10`.
 ### **POL-REF-05** `vX.Y.Z-NG` release tag
 **Meaning:** `vX.Y.Z-NG` is the actual immutable release marker.
@@ -109,8 +109,9 @@ A release tag:
 * MUST NOT be reused.
 Once published work depends on that tag, further changes require a new version rather than retagging the existing version.
 ## Version reporting
-### **POL-REPORT-01** `configure.ac` planned version
-**Requirement:** `configure.ac`'s `AC_INIT` version MUST represent the next planned release version.
+### **POL-REPORT-01** `configure.ac` candidate version
+**Requirement:** The frozen release candidate's `AC_INIT` MUST match the release version selected under `POL-VER-02` and applied under `POL-RELEASE-02`. `current_dev` is not a source for the next release number.
+The version stamp does not add build provenance. A bare version from an untagged build remains a failure of `POL-REPORT-02` and `POL-REPORT-03`, including when the candidate passed the version guard.
 ### **POL-REPORT-02** Development builds MUST be distinguishable from releases
 **Applies when:** A build is produced from `current_dev`, `dev/*`, or any commit that is not exactly the commit referenced by the corresponding release tag.
 **Requirement:** Such a build MUST NOT report a bare `X.Y.Z-NG` version string that is indistinguishable from the real tagged release.
@@ -130,6 +131,11 @@ The `[Unreleased]` changelog content informs the decision but MUST NOT automatic
 ### **POL-RELEASE-02** Cut the release branch
 **Requirement:** `release/X.Y.Z-NG` MUST be cut from `current_dev` according to `POL-REF-04`.
 The release branch MUST be prepared through the standard throwaway-branch promotion flow. `current_dev` itself MUST NOT be used directly as the release PR head or base.
+On the new local `release/X.Y.Z-NG` branch, before the first push, run:
+
+    scripts/check-release-version.sh --prepare release/X.Y.Z-NG
+
+This command applies the selected branch version to `configure.ac`. It MUST NOT select a version, change another tracked file, tag, or publish. Review the `configure.ac` diff, commit the version field through the normal hook-protected flow if it changed, and push the candidate without force. The pushed candidate SHA, including the version field, is the one used for the release PR and subsequent verification. Verify `origin` points to `wiki-mod/distcc-ng` before preparing the candidate.
 ### **POL-RELEASE-03** Open the Draft release PR immediately after the cut
 **Requirement:** Immediately after the release branch is cut, a Draft PR MUST be opened from:
 `release/X.Y.Z-NG`
@@ -165,9 +171,10 @@ Canonical invocation:
 ### **POL-RELEASE-06** Run the release-version guardrail
 **Requirement:** `scripts/check-release-version.sh` MUST be executed before the release tag is created.
 The guardrail MUST fail closed when:
-* the intended `vX.Y.Z-NG` tag already exists;
-* `configure.ac`'s `AC_INIT` version does not exactly match the tag about to be created.
-A release MUST NOT proceed to tagging while either condition is true.
+* the intended `vX.Y.Z-NG` tag already exists locally or on `origin`;
+* `origin` cannot be queried or the release branch on `origin` does not match the checked-out candidate SHA;
+* the committed `configure.ac`'s `AC_INIT` version does not exactly match the tag about to be created.
+A release MUST NOT proceed to tagging while any of these conditions is true.
 **Verification:** See `REL-PRECUT-04`.
 ### **POL-RELEASE-07** Create the immutable release tag
 **Requirement:** After all applicable pre-tag release requirements pass, `vX.Y.Z-NG` MUST be created on the selected release branch HEAD.
@@ -178,9 +185,8 @@ The tag push triggers `package-release.yml`. The tag-triggered workflow builds a
 `## [X.Y.Z-NG] - YYYY-MM-DD`
 section. This update is created automatically as a new commit on `current_dev`. It MUST NOT be replaced by a routine manual changelog edit. Before promotion continues, the workflow's Actions run at the tag timestamp MUST be checked for success. If the workflow fails, its own `workflow_dispatch` retry path MUST be used rather than manually editing `CHANGELOG.md`. A manual edit can race the automated update and create conflicting state. The immutable tagged commit itself does not contain the later reactive dated-section commit. That is expected because the tag is created before the release-event-driven changelog commit exists. The release tag MUST NOT be reordered, moved, or recreated to place that later commit underneath it.
 **Verification:** See `REL-PRECUT-02`, `REL-CI-04`, `REL-DOC-02`, and `REL-PROMO-04`.
-### **POL-RELEASE-09** Advance `current_dev` after tagging
-**Requirement:** Execute the version advancement defined by `REL-PROMO-03` immediately after tagging.
-This process step is defined by `REL-PROMO-03` and MUST NOT be maintained as a second independent version-bump definition here.
+### **POL-RELEASE-09** Keep the version stamp on the release branch
+**Requirement:** Apply `REL-PROMO-03` after tagging. The next release version is selected and stamped only during its own `POL-RELEASE-01` and `POL-RELEASE-02`.
 ### **POL-RELEASE-10** Promote to `master`
 **Requirement:** Promotion to `master` MUST satisfy `REL-PROMO-01` through `REL-PROMO-04`.
 Promotion MUST NOT be automatic. The release-specific approval MUST be explicit.
@@ -873,8 +879,8 @@ Alternatively, shipping despite such an issue requires an explicit, dated, docum
 **Invalid evidence:** Silence or omission.
 **Reference:** Issue #266 leak-triage precedent.
 ### **REL-PRECUT-04** Release-version script
-**Requirement:** `scripts/check-release-version.sh` MUST be executed against the intended tag.
-**Invalid evidence:** Reading `configure.ac` and concluding that `AC_INIT` looks correct.
+**Requirement:** `scripts/check-release-version.sh vX.Y.Z-NG` MUST be executed on the already-pushed frozen release branch against the intended tag, before creating the tag.
+**Invalid evidence:** Reading `configure.ac` and concluding that `AC_INIT` looks correct, or reusing the output of `--prepare` as tagging evidence.
 ### **REL-PRECUT-05** support-upstream completeness
 **Requirement:** Every `support-upstream/` entry opened since the previous release MUST have:
 1. its own entry file;
@@ -898,7 +904,7 @@ An unqualified `gh workflow run` uses the workflow definition selected from the 
 **Invalid evidence:** The current state of the branch diff at some historical date. Whether the diff passes today is transient and is not part of this check's definition.
 **References:** Issue #460, PR #467.
 ### **REL-PRECUT-07** No release-only fixes
-**Requirement:** The release branch MUST contain no fix that exists only on the release branch relative to `current_dev`.
+**Requirement:** The release branch MUST contain no fix that exists only on the release branch relative to `current_dev`. The `AC_INIT` version field applied by `POL-RELEASE-02` is permitted; unrelated changes in `configure.ac` are not.
 **Procedure:** Use an explicit reproducible comparison such as:
 `git diff current_dev...release/X.Y.Z-NG`
 **Invalid evidence:** Familiarity with the branch or assumption that no one changed it.
@@ -951,7 +957,7 @@ A Docker build with no explicit `--target` builds the last stage in the Dockerfi
 A startup log proves the corresponding code path executed but does not prove that the denied syscall is actually denied.
 **References:** Issue #360.
 ### **REL-ART-03** Real package dependency metadata
-**Requirement:** The actual built `.rpm` and `.deb` artifacts MUST declare the dependencies required by their linked libraries.
+**Requirement:** The actual built `.rpm` and `.deb` artifacts MUST declare the dependencies required by their linked libraries. For Pump clients, the declared interpreter MUST match the packaged Python extension's minor version. A daemon-only package MUST NOT gain the client-only Python requirement.
 **Procedure:** Inspect the real package with:
 `rpm -qp --requires`
 and:
@@ -969,7 +975,7 @@ The test MUST use:
 * server-side independent evidence.
 **Invalid evidence:** Only the artifact's own internal self-test.
 ### **REL-ART-04b** Real distributed compile through pump shipped variant
-**Requirement:** The same end-to-end test defined by `REL-ART-04a` MUST independently pass for the pump-mode variant.
+**Requirement:** The same end-to-end test defined by `REL-ART-04a` MUST independently pass for the pump-mode variant. When releasing RPM and DEB clients, the test MUST start Pump from each installed package and compile with fallback disabled; the DEB installs `distcc-pump` instead of `pump`.
 This item remains separate because pump mode has previously gone entirely unexecuted in apparently successful local verification.
 ### **REL-ART-05** SBOM attached to the actual release
 **Requirement:** The SBOM generated by `anchore/sbom-action` MUST actually be attached to the real GitHub Release.
@@ -1046,9 +1052,9 @@ Approval from an earlier promotion or another PR MUST NOT be reused.
 ### **REL-PROMO-02** Read actual promotion commit range
 **Requirement:** `git log master..current_dev` MUST actually be read before promotion.
 **Pass criteria:** The promotion contains no unrelated or unreviewed work that was assumed away because it had already been discussed elsewhere.
-### **REL-PROMO-03** Advance current_dev version after tagging
-**Requirement:** `current_dev`'s `configure.ac` MUST be bumped to the next planned version immediately after tagging.
-**Reason:** No later build from `current_dev` should continue reporting the version that has already been released.
+### **REL-PROMO-03** No post-tag version bump
+**Requirement:** Tagging MUST NOT rewrite `current_dev`'s `AC_INIT` or guess a next release version. Verify that version preparation changed only the candidate as required by `POL-RELEASE-02`.
+Development build identity remains subject to `POL-REPORT-02` and `POL-REPORT-03`. No version bump does not constitute evidence of development build provenance.
 ### **REL-PROMO-04** Account for automated changelog commit
 **Requirement:** The automated `changelog-update-on-release.yml` commit defined by `POL-RELEASE-08` MUST actually land on `current_dev`, and its content MUST be explicitly accounted for in the release's real promotion to `master`.
 The frozen release branch cannot receive that post-release commit by design.

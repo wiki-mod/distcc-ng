@@ -1,34 +1,24 @@
 #!/bin/sh -e
 
-# What: Converts a list of RPMs into .deb packages via alien, given a
-#   package name and version.
-# Why: Must run from the packaging/ directory -- its relative paths
-#   assume that as the working directory.
+# What: Convert RPM builds to Debian packages.
+# Why: Relative paths assume the packaging directory.
 
 PACKAGE="$1";
 VERSION="$2";
 shift; shift;
 
-# What: Deletes any old .deb files, matched with a bare *.deb glob
-#   rather than a $PACKAGE/$VERSION-derived pattern.
-# Why: alien rewrites the RPM version string into Debian's own syntax
-#   (e.g. "3.7.0-NG" -> "3.7.0-1.NG"), so $VERSION never appears as a
-#   literal substring of the real filename -- a version-derived pattern
-#   here previously matched nothing, silently, on every run.
-# From: Issue #412
+# What: Remove previous Debian package files.
+# Why: RPM conversion changes the version spelling.
+# From: #412 #437
 rm -f *.deb
 
 for file in "$@"; do
   fakeroot alien -c -k -v "$file"
 done
 
-# What: Patches Conflicts/Replaces into every .deb's control file.
-# Why: alien doesn't carry Provides/Conflicts/Obsoletes from the source
-#   RPM spec at all, and Debian's own distcc package is unified (no
-#   split client/server subpackages like this fork's RPMs), so every
-#   .deb needs the same patch regardless of which RPM subpackage
-#   produced it.
-# From: Issue #412
+# What: Declare Debian Conflicts and Replaces.
+# Why: Every split package overlaps Debian's distcc.
+# From: #412 #437
 for deb in *.deb; do
   work_dir="$(mktemp -d)"
   fakeroot dpkg-deb -R "$deb" "$work_dir"
@@ -39,14 +29,20 @@ for deb in *.deb; do
     printf 'Replaces: distcc\n' >> "$work_dir/DEBIAN/control"
   fi
 
-  # What: Renames usr/bin/pump to usr/bin/distcc-pump (and its man page)
-  #   when present in this .deb -- only the client subpackage carries it.
-  # Why: Debian's own real distcc-pump package does this exact rename in
-  #   its own packaging layer (debian/rules' execute_before_dh_install),
-  #   never in upstream's build system, to avoid a too-generic command
-  #   name in the global PATH; no compatibility symlink is shipped either.
-  # From: Issue #485
+  # What: Use Debian's distcc-pump command name.
+  # Why: A generic pump command would pollute PATH.
+  # From: #485 #486
   if [ -f "$work_dir/usr/bin/pump" ]; then
+    # What: Declare the client Pump interpreter dependency.
+    # Why: Alien does not carry over RPM file dependencies.
+    : "${DISTCC_PACKAGE_PYTHON_VERSION:?Configure packaging with Python first}"
+    python_dep="python${DISTCC_PACKAGE_PYTHON_VERSION}"
+    control="$work_dir/DEBIAN/control"
+    if grep -q '^Depends:' "$control"; then
+      sed -i "s/^Depends:[[:blank:]]*/Depends: ${python_dep}, /" "$control"
+    else
+      printf 'Depends: %s\n' "$python_dep" >> "$control"
+    fi
     mv "$work_dir/usr/bin/pump" "$work_dir/usr/bin/distcc-pump"
   fi
   if [ -f "$work_dir/usr/share/man/man1/pump.1.gz" ]; then
@@ -54,13 +50,9 @@ for deb in *.deb; do
        "$work_dir/usr/share/man/man1/distcc-pump.1.gz"
   fi
 
-  # What: Regenerates DEBIAN/md5sums from the work_dir's actual current
-  #   file tree.
-  # Why: `dpkg-deb -b` packs whatever files exist without touching
-  #   md5sums, so the renamed paths above would otherwise leave it
-  #   listing the old, now-missing pump paths and omitting the new ones,
-  #   breaking `dpkg -V` integrity checks against the built package.
-  # From: Issue #485
+  # What: Recompute package file checksums.
+  # Why: dpkg-deb retains the old paths after renames.
+  # From: #485 #486
   if [ -f "$work_dir/DEBIAN/md5sums" ]; then
     ( cd "$work_dir" && \
       find . -type f ! -path './DEBIAN/*' -exec md5sum {} \; \
