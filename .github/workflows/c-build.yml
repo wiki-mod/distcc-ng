@@ -1,7 +1,7 @@
 name: C build
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'dispatch' || (inputs.nightly == true && 'nightly' || 'build') }}
   cancel-in-progress: true
 
 on:
@@ -36,6 +36,11 @@ on:
   # commit or PR to trigger CI.
   # From: Issue #32, PR #84
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Run nightly reporting for current_dev
+        type: boolean
+        default: false
   # What: Nightly health check on current_dev.
   # Why: So a break doesn't sit silently until the next PR touches that
   # branch.
@@ -53,6 +58,21 @@ permissions:
   contents: read
 
 jobs:
+  dispatch_nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: $/.github/actions/harden-runner
+      - name: Dispatch the current_dev C build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' '{"ref":"current_dev","inputs":{"nightly":true}}' |
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/c-build.yml/dispatches" --input -
+
   # What: Cheap, always-runs gate replacing the old workflow-level
   # paths-ignore (see the `on:` block above) with a per-job one; every
   # heavy job below depends on this and skips, rather than never starting,
@@ -62,6 +82,7 @@ jobs:
   # never silently no-op.
   # From: Issue #267, PR #337
   changes:
+    if: github.event_name != 'schedule'
     name: Detect relevant (non-docs) changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -128,31 +149,13 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache-dir
     steps:
-      # What: Trial run, audit-only egress monitoring; must run before
-      #   any checkout.
-      # Why: It can't retroactively cover network calls made by steps
-      #   that already ran. $/ resolves at the workflow's own triggering
-      #   SHA (master on schedule), so schedule needs its own
-      #   current_dev-pinned step, since uses: can't take an expression.
-      # From: Issue #58, Issue #502
-      - if: needs.changes.outputs.relevant == 'true' && github.event_name == 'schedule'
-        uses: wiki-mod/distcc-ng/.github/actions/harden-runner@current_dev
-      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
+      # What: Start runner egress monitoring before checkout.
+      # Why: Monitoring cannot retroactively cover earlier network calls.
+      # From: Issue #58
+      - if: needs.changes.outputs.relevant == 'true'
         uses: $/.github/actions/harden-runner
       - if: needs.changes.outputs.relevant == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Redirects a schedule-triggered run to current_dev.
-          # Why: schedule always evaluates using the default branch
-          # (master); push/pull_request already cover master on every
-          # change.
-          # From: Issue #32, PR #84
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
-      # What: ./ (not $/) local-action reference.
-      # Why: ./ resolves from the actual checked-out workspace above, so
-      # this correctly follows that step's schedule->current_dev
-      # redirect instead of $/'s fixed triggering-SHA resolution.
-      # From: Issue #502
       - if: needs.changes.outputs.relevant == 'true'
         uses: ./.github/actions/install-build-deps
       # What: Caches ccache's own object cache (content-addressed), using
@@ -218,17 +221,13 @@ jobs:
           fi
           grep -q "AutogroupNicenessPrivilegeDrop_Case OK" autogroup-test.log \
             || { echo "::error::AutogroupNicenessPrivilegeDrop_Case did not report OK or NOTRUN -- unexpected output, treating as a failure."; exit 1; }
-      # What: Build-provenance attestation for the shipped binaries,
-      # skipped on the nightly schedule.
-      # Why: A scheduled run checks out current_dev while github.sha
-      # (what the attestation records) is master's tip, which would tie
-      # the attestation to the wrong commit.
-      # From: Issue #38, PR #39, Issue #81, PR #91
-      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
+      # What: Attest the shipped binaries outside the nightly run.
+      # Why: Nightly health checks do not publish deliverables.
+      - if: needs.changes.outputs.relevant == 'true' && inputs.nightly != true
         run: |
           mkdir -p /tmp/attest-subjects
           cp distcc distccd /tmp/attest-subjects/
-      - if: needs.changes.outputs.relevant == 'true' && github.event_name != 'schedule'
+      - if: needs.changes.outputs.relevant == 'true' && inputs.nightly != true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: /tmp/attest-subjects/*
@@ -256,14 +255,6 @@ jobs:
     steps:
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Redirects a schedule-triggered run to current_dev, same
-          # as make_check/coverage/distributed_e2e/sanitizer_check.
-          # Why: schedule always evaluates using the default branch
-          # (master); otherwise this job would test master while the
-          # `report` job labels the aggregated outcome as current_dev.
-          # From: PR #476
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - uses: $/.github/actions/install-build-deps
         with:
           # What: Deliberately excludes libpopt-dev/libpopt0 while
@@ -324,14 +315,6 @@ jobs:
     steps:
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Redirects a schedule-triggered run to current_dev, same
-          # as make_check/coverage/distributed_e2e/sanitizer_check.
-          # Why: schedule always evaluates using the default branch
-          # (master); otherwise this job would test master while the
-          # `report` job labels the aggregated outcome as current_dev.
-          # From: PR #476
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - name: Vendored version marker matches what this repo claims to ship
         run: |
           test "$(cat popt/POPT_VERSION)" = "wiki-mod/popt-ng@668f4c94bc2cea6a0bd52dcaa131fea4b53e03a9 (1.19.2)" \
@@ -432,13 +415,6 @@ jobs:
     steps:
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Same schedule redirect as make_check/distributed_e2e
-          # above.
-          # Why: The nightly run evaluates from master but must measure
-          # current_dev, since that is where real development happens.
-          # From: PR #370
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - uses: $/.github/actions/install-build-deps
         with:
           # What: Includes libseccomp-dev.
@@ -611,12 +587,6 @@ jobs:
       # From: Issue #58
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Same schedule redirect as make_check.
-          # Why: The nightly run evaluates from master but must validate
-          # current_dev.
-          # From: Issue #32, PR #84
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       # What: No install step for docker/compose.
       # Why: Both are preinstalled on ubuntu-latest.
       # From: Issue #362, PR #434
@@ -631,7 +601,7 @@ jobs:
   sanitizer_check:
     name: ASan/UBSan sanitizer check (opt-in)
     needs: changes
-    if: needs.changes.outputs.relevant == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: needs.changes.outputs.relevant == 'true' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -639,12 +609,6 @@ jobs:
     steps:
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # What: Same schedule redirect as the other jobs above.
-          # Why: The nightly run evaluates from master but must validate
-          # current_dev.
-          # From: Issue #266, PR #395
-          ref: ${{ github.event_name == 'schedule' && 'current_dev' || github.ref }}
       - uses: $/.github/actions/install-build-deps
         with:
           # What: Omits libseccomp-dev from the apt list.
@@ -702,25 +666,14 @@ jobs:
         distributed_e2e,
         sanitizer_check,
       ]
-    if: ${{ always() && !cancelled() && github.event_name == 'schedule' }}
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.nightly == true && github.ref == 'refs/heads/current_dev' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
     steps:
       - uses: $/.github/actions/harden-runner
-      # What: Pins ref to current_dev directly (this job's own `if:`
-      #   above already restricts it to schedule events, so there is no
-      #   other case to fall back to).
-      # Why: An unpinned checkout on `schedule` resolves to master, not
-      # current_dev, and matters here specifically because `uses:
-      # ./.github/actions/nightly-status` below is a local-path action
-      # reference -- whichever branch gets checked out is the version of
-      # that action's code that actually runs.
-      # From: PR #476
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: current_dev
       - name: Compute which specific job(s) failed
         id: failed_jobs
         if: always()
