@@ -14,6 +14,7 @@ LABEL org.opencontainers.image.title="distcc-ng builder" \
 
 ENV DEBIAN_FRONTEND=noninteractive
 ARG DISTCC_BUILD_IDENTITY
+ARG DISTCC_RELEASE_COMMIT
 WORKDIR /src
 
 # What: Package list adds libelf-dev.
@@ -50,7 +51,7 @@ COPY . .
 #   unpatched.
 # From: PR #504
 RUN ./autogen.sh && \
-    DISTCC_BUILD_IDENTITY="$DISTCC_BUILD_IDENTITY" ./configure PYTHON=python3 --prefix=/usr/local --enable-Werror --without-system-popt && \
+    DISTCC_BUILD_IDENTITY="$DISTCC_BUILD_IDENTITY" DISTCC_RELEASE_COMMIT="$DISTCC_RELEASE_COMMIT" ./configure PYTHON=python3 --prefix=/usr/local --enable-Werror --without-system-popt && \
     make -j"$(nproc)" && \
     install -D distcc /out/usr/local/bin/distcc && \
     install -D distccd /out/usr/local/bin/distccd && \

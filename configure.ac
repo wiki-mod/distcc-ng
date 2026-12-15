@@ -17,10 +17,15 @@ AC_CONFIG_HEADERS(src/config.h)
 # What: Give the executable a build-specific version.
 # Why: Only a clean exact tag may use a bare version.
 distcc_build_version="$PACKAGE_VERSION+dev.unknown"
+distcc_git_source=no
+distcc_release_commit=
 if command -v git >/dev/null 2>&1 &&
    distcc_srcroot=$(cd "$srcdir" && pwd -P) &&
    distcc_gitroot=$(git -C "$distcc_srcroot" rev-parse --show-toplevel 2>/dev/null) &&
-   test "$distcc_gitroot" = "$distcc_srcroot" &&
+   test "$distcc_gitroot" = "$distcc_srcroot"; then
+    distcc_git_source=yes
+fi
+if test "$distcc_git_source" = yes &&
    distcc_head=$(git -C "$distcc_srcroot" rev-parse --verify HEAD) &&
    distcc_short=$(git -C "$distcc_srcroot" rev-parse --short=12 HEAD) &&
    distcc_status=$(git -C "$distcc_srcroot" status --porcelain --untracked-files=normal); then
@@ -36,18 +41,39 @@ if command -v git >/dev/null 2>&1 &&
          distcc_tag=$(git -C "$distcc_srcroot" rev-parse --verify "refs/tags/v$PACKAGE_VERSION^{commit}" 2>/dev/null) &&
          test "$distcc_head" = "$distcc_tag"; then
         distcc_build_version="$PACKAGE_VERSION"
+        distcc_release_commit="$distcc_head"
     fi
 fi
 AC_ARG_VAR([DISTCC_BUILD_IDENTITY], [Version from the trusted outer build])
+AC_ARG_VAR([DISTCC_RELEASE_COMMIT], [Verified commit for an exported release build])
 AS_IF([test -n "$DISTCC_BUILD_IDENTITY"], [
     case "$DISTCC_BUILD_IDENTITY" in
       *[[!0-9A-Za-z.+_-]]*) AC_MSG_ERROR([invalid build identity]) ;;
-      "$PACKAGE_VERSION"|"$PACKAGE_VERSION"+dev.*)
+      "$PACKAGE_VERSION")
+        if test "$distcc_git_source" = yes; then
+            test "$distcc_build_version" = "$PACKAGE_VERSION" ||
+                AC_MSG_ERROR([release identity contradicts the source checkout])
+            if test -n "$DISTCC_RELEASE_COMMIT" &&
+               test "$DISTCC_RELEASE_COMMIT" != "$distcc_release_commit"; then
+                AC_MSG_ERROR([release commit contradicts the source checkout])
+            fi
+        else
+            if ! printf '%s\n' "$DISTCC_RELEASE_COMMIT" |
+                LC_ALL=C grep -Exq '([[0-9a-f]]{40}|[[0-9a-f]]{64})'; then
+                AC_MSG_ERROR([exported release build requires a verified source commit])
+            fi
+            distcc_release_commit="$DISTCC_RELEASE_COMMIT"
+            distcc_build_version="$PACKAGE_VERSION"
+        fi
+        ;;
+      "$PACKAGE_VERSION"+dev.*)
+        distcc_release_commit=
         distcc_build_version="$DISTCC_BUILD_IDENTITY" ;;
       *) AC_MSG_ERROR([build identity disagrees with package version]) ;;
     esac
 ])
 AC_SUBST([DISTCC_BUILD_VERSION], [$distcc_build_version])
+AC_SUBST([DISTCC_RELEASE_COMMIT], [$distcc_release_commit])
 AC_DEFINE_UNQUOTED([DISTCC_BUILD_VERSION], ["$distcc_build_version"],
                    [Version displayed by executables])
 
