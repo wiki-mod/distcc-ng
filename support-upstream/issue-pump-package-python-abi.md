@@ -2,7 +2,7 @@
 
 **Fork issue:** No separate upstream ticket; one combined fork review.
 
-**Fixed by:** Fork PR pending.
+**Fixed by:** [wiki-mod/distcc-ng#702](https://github.com/wiki-mod/distcc-ng/pull/702).
 
 **Upstream location:** `Makefile.in` RPM target and `packaging/RedHat/rpm.spec` build phase; Debian conversion in `packaging/deb.sh`.
 

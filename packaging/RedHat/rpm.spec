@@ -15,6 +15,10 @@
 %{error:Configure packaging with Python before building the RPM}
 %endif
 %define pump_python %{_bindir}/python%{pump_python_version}
+# What: Detect the installed legacy service backend.
+# Why: Fedora's release file does not imply SysV.
+# From: PR #702
+%define has_legacy_sysv [ -x /sbin/chkconfig ] && [ -x /sbin/service ] && [ -x /bin/dnsdomainname ] && [ -r /etc/init.d/functions ] && [ -r /etc/sysconfig/network ]
 
 Name: %NAME
 Summary: Client side program for distributed C/C++ compilations.
@@ -163,8 +167,12 @@ faster than a local compile.
 %post server
 DISTCC_USER=distcc
 if [ -s /etc/redhat-release ]; then
-  /sbin/service distcc stop &>/dev/null || :
-  if fgrep 'nice initlog $INITLOG_ARGS -c "su - $user' /etc/init.d/functions | fgrep -v '.-s ' > /dev/null 2>&1 ; then
+  if %{has_legacy_sysv}; then
+    /sbin/service distcc stop &>/dev/null || :
+  fi
+  if [ -r /etc/init.d/functions ] &&
+     grep -F 'nice initlog $INITLOG_ARGS -c "su - $user' /etc/init.d/functions |
+       grep -Fv '.-s ' > /dev/null; then
     # What: Keep a login shell but no home directory.
     # Why: Legacy Red Hat invokes the service via su -.
     # From: #284
@@ -177,14 +185,14 @@ if [ -s /etc/redhat-release ]; then
 else
   echo Creating $DISTCC_USER user...
   if ! id $DISTCC_USER > /dev/null 2>&1 ; then
-    if ! id -g $DISTCC_USER > /dev/null 2>&1 ; then
-      addgroup --system --gid 11 $DISTCC_USER
+    if ! getent group "$DISTCC_USER" > /dev/null; then
+      addgroup --system --gid 11 "$DISTCC_USER" || exit $?
     fi
     # What: Match Debian's service account home path.
     # Why: The daemon does not require a home directory.
     # From: #284
     adduser --quiet --system --gid 11 \
-      --home /nonexistent --no-create-home --uid 15 $DISTCC_USER
+      --home /nonexistent --no-create-home --uid 15 "$DISTCC_USER" || exit $?
   fi
 fi
 
@@ -195,19 +203,29 @@ if [ ! -s $DISTCC_LOGFILE ]; then
   chmod 640 $DISTCC_LOGFILE
 fi
 
-if ! grep -q "3632/tcp" /etc/services; then
+# What: Update the existing named-service registry.
+# Why: Distccd can use its numeric port without it.
+# From: PR #702
+if [ -f /etc/services ] && ! grep -q "3632/tcp" /etc/services; then
   echo -e "distcc\t\t3632/tcp\t\t\t# Distcc Distributed Compiler" >> /etc/services
 fi
 
-if ! grep -q "^distcc:" /etc/hosts.allow; then
+# What: Update the existing TCP wrappers allowlist.
+# Why: Systems without TCP wrappers need no file.
+# From: PR #702
+if [ -f /etc/hosts.allow ] && ! grep -q "^distcc:" /etc/hosts.allow; then
   echo -e "distcc:\t127.0.0.1" >> /etc/hosts.allow
 fi
 
 # What: Register and start the packaged service.
-# Why: The service tools differ across distributions.
+# Why: Automatic startup needs an installed backend.
+# From: PR #702
 if [ -s /etc/redhat-release ]; then
-  /sbin/chkconfig --add distcc
-  /etc/init.d/distcc start || exit 0
+  if %{has_legacy_sysv}; then
+    /sbin/chkconfig --add distcc && /etc/init.d/distcc start
+  else
+    printf '%s\n' 'No legacy distcc service manager is installed; configure distccd separately.'
+  fi
 else
   if [ -x "/etc/init.d/distcc" ]; then
     update-rc.d -f distcc remove >/dev/null
@@ -232,7 +250,7 @@ fi
 %preun server
 # What: Remove the package's hosts.allow entry.
 # Why: The removed service should not retain access.
-if grep -q "^distcc:" /etc/hosts.allow; then
+if [ -f /etc/hosts.allow ] && grep -q "^distcc:" /etc/hosts.allow; then
   sed -e "/^distcc/d" /etc/hosts.allow > /etc/hosts.allow.new
   mv /etc/hosts.allow.new /etc/hosts.allow
 fi
@@ -240,12 +258,9 @@ fi
 # What: Stop the service and clear runlevel settings.
 # Why: Only final removal stops the Red Hat daemon.
 if [ -s /etc/redhat-release ]; then
-  if [ $1 -eq 0 ]; then
-    /sbin/service distcc stop &>/dev/null || :
+  if [ "$1" -eq 0 ] && %{has_legacy_sysv}; then
+    /sbin/service distcc stop && /sbin/chkconfig --del distcc
   fi
-  # What: Remove Red Hat runlevel links.
-  # Why: chkconfig needs the init script to exist.
-  /sbin/chkconfig --del distcc
 else
   if [ -x "/etc/init.d/distcc" ]; then
     if [ -x /usr/sbin/invoke-rc.d ] ; then

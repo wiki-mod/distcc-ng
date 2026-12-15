@@ -16,6 +16,18 @@ for file in "$@"; do
   fakeroot alien -c -k -v "$file"
 done
 
+# What: Add a runtime dependency to Debian metadata.
+# Why: Alien omits dependencies used by scriptlets.
+# From: PR #702
+add_dependency()
+{
+  if grep -q '^Depends:' "$1"; then
+    sed -i "s/^Depends:[[:blank:]]*/Depends: ${2}, /" "$1"
+  else
+    printf 'Depends: %s\n' "$2" >> "$1"
+  fi
+}
+
 # What: Declare Debian Conflicts and Replaces.
 # Why: Every split package overlaps Debian's distcc.
 # From: #412 #437
@@ -36,14 +48,14 @@ for deb in *.deb; do
     # What: Declare the client Pump interpreter dependency.
     # Why: Alien does not carry over RPM file dependencies.
     : "${DISTCC_PACKAGE_PYTHON_VERSION:?Configure packaging with Python first}"
-    python_dep="python${DISTCC_PACKAGE_PYTHON_VERSION}"
-    control="$work_dir/DEBIAN/control"
-    if grep -q '^Depends:' "$control"; then
-      sed -i "s/^Depends:[[:blank:]]*/Depends: ${python_dep}, /" "$control"
-    else
-      printf 'Depends: %s\n' "$python_dep" >> "$control"
-    fi
+    add_dependency "$work_dir/DEBIAN/control" "python${DISTCC_PACKAGE_PYTHON_VERSION}"
     mv "$work_dir/usr/bin/pump" "$work_dir/usr/bin/distcc-pump"
+  fi
+  # What: Declare the Debian server account tools.
+  # Why: The daemon scriptlets invoke adduser.
+  # From: PR #702
+  if [ -f "$work_dir/usr/bin/distccd" ]; then
+    add_dependency "$work_dir/DEBIAN/control" adduser
   fi
   if [ -f "$work_dir/usr/share/man/man1/pump.1.gz" ]; then
     mv "$work_dir/usr/share/man/man1/pump.1.gz" \
