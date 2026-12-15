@@ -426,6 +426,8 @@ class StartStopDaemon_Case(WithDaemon_Case):
         pass
 
 
+# What: Check both program version banners.
+# Why: Builds identify development provenance.
 class VersionOption_Case(SimpleDistCC_Case):
     """Test that --version returns some kind of version string.
 
@@ -437,8 +439,9 @@ class VersionOption_Case(SimpleDistCC_Case):
             assert out[-1] == '\n'
             out = out[:-1]
             line1,line2,trash = out.split('\n', 2)
-            self.assert_re_match(r'^%s [\w.-]+ [.\w-]+$'
-                                 % prog, line1)
+            self.assert_re_match(
+                r'^%s [\w.-]+(?:\+dev\.(?:unknown|[0-9a-f]{12,64}(?:\.dirty)?))? [.\w-]+$'
+                % prog, line1)
             self.assert_re_match(r'^[ \t]+\(protocol.*\) \(default port 3632\)$'
                                  , line2)
 

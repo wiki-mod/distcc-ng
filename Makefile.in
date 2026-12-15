@@ -977,6 +977,8 @@ distclean: distclean-autoconf clean
 # What: Export the configured Python ABI for packaging.
 # Why: Both formats ship the same native Pump extension.
 rpm deb: export DISTCC_PACKAGE_PYTHON_VERSION = @PYTHON_VERSION@
+rpm deb: export DISTCC_BUILD_IDENTITY = @DISTCC_BUILD_VERSION@
+rpm deb: export DISTCC_RELEASE_COMMIT = @DISTCC_RELEASE_COMMIT@
 
 rpm: dist packaging/rpm.sh packaging/RedHat/rpm.spec
 	cd packaging && ./rpm.sh $(PACKAGE) $(VERSION)

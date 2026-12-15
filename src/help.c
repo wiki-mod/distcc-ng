@@ -42,7 +42,7 @@
 int dcc_trace_version(void)
 {
     rs_trace("%s %s %s; built %s %s",
-             rs_program_name, PACKAGE_VERSION, GNU_HOST,
+             rs_program_name, DISTCC_BUILD_VERSION, GNU_HOST,
              __DATE__, __TIME__);
     return 0;
 }
@@ -81,7 +81,7 @@ int dcc_show_version(const char *prog)
 "Please report bugs to %s\n"
 "\n"
            ,
-           prog, PACKAGE_VERSION, GNU_HOST, DISTCC_DEFAULT_PORT,
+           prog, DISTCC_BUILD_VERSION, GNU_HOST, DISTCC_DEFAULT_PORT,
            __DATE__, __TIME__, PACKAGE_BUGREPORT);
     return 0;
 }

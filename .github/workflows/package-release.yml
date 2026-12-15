@@ -30,7 +30,7 @@ jobs:
   setup:
     runs-on: ubuntu-latest
     # What: Derive release metadata in setup.
-    # Why: The job needs neither checkout nor registry.
+    # Why: One checkout validates publication identity.
     permissions:
       contents: read
     outputs:
@@ -40,6 +40,10 @@ jobs:
       image_base: ${{ steps.meta.outputs.image_base }}
       pump_image_base: ${{ steps.meta.outputs.pump_image_base }}
       do_container: ${{ steps.meta.outputs.do_container }}
+      is_release: ${{ steps.meta.outputs.is_release }}
+      build_identity: ${{ steps.meta.outputs.build_identity }}
+      source_commit: ${{ steps.meta.outputs.source_commit }}
+      release_commit: ${{ steps.meta.outputs.release_commit }}
       # What: Export one run-attempt ID from setup.
       # Why: Matrix outputs can overwrite other legs.
       # From: #354, #363, #423
@@ -49,18 +53,31 @@ jobs:
       # Why: Later setup cannot observe earlier traffic.
       # From: #58
       - uses: $/.github/actions/harden-runner
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Derive release metadata
         id: meta
         shell: bash
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            version="${GITHUB_REF_NAME#v}"
-            release_title="distcc-ng ${GITHUB_REF_NAME}"
-          else
-            version="manual-${GITHUB_RUN_NUMBER}"
-            release_title="distcc-ng manual-${GITHUB_RUN_NUMBER}"
-          fi
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] || [ "${{ inputs.publish_container }}" = "true" ]; then
+          build_identity="$(sh ./scripts/check-release-version.sh --workflow-build-identity)"
+          source_commit="$(git rev-parse --verify HEAD)"
+          release_commit=""
+          case "${build_identity}" in
+            *+dev.*)
+              is_release=false
+              version="manual-${GITHUB_RUN_NUMBER}"
+              release_title="distcc-ng manual-${GITHUB_RUN_NUMBER}"
+              ;;
+            *)
+              is_release=true
+              release_commit="${source_commit}"
+              version="${build_identity}"
+              release_title="distcc-ng ${GITHUB_REF_NAME}"
+              ;;
+          esac
+          if [ "${is_release}" = "true" ] || [ "${{ inputs.publish_container }}" = "true" ]; then
             do_container=true
           else
             do_container=false
@@ -72,6 +89,10 @@ jobs:
             printf 'image_base=ghcr.io/%s/distcc-ng:%s\n' "${GITHUB_REPOSITORY_OWNER}" "${version}"
             printf 'pump_image_base=ghcr.io/%s/distcc-ng-pump:%s\n' "${GITHUB_REPOSITORY_OWNER}" "${version}"
             printf 'do_container=%s\n' "${do_container}"
+            printf 'is_release=%s\n' "${is_release}"
+            printf 'build_identity=%s\n' "${build_identity}"
+            printf 'source_commit=%s\n' "${source_commit}"
+            printf 'release_commit=%s\n' "${release_commit}"
             printf 'run_attempt=%s\n' "${GITHUB_RUN_ATTEMPT}"
           } >> "${GITHUB_OUTPUT}"
 
@@ -130,12 +151,19 @@ jobs:
       # From: #58
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
 
       - uses: $/.github/actions/install-packaging-deps
 
       - name: Build release packages
+        env:
+          VCS_REF: ${{ needs.setup.outputs.source_commit }}
+          DISTCC_BUILD_IDENTITY: ${{ needs.setup.outputs.build_identity }}
+          DISTCC_RELEASE_COMMIT: ${{ needs.setup.outputs.release_commit }}
         shell: bash
         run: |
+          test "$(git rev-parse --verify HEAD)" = "${VCS_REF}"
           ./scripts/build-release-packages.sh
 
       - name: Locate the built source tarball
@@ -258,13 +286,18 @@ jobs:
           IMAGE_TAG: ${{ steps.leg.outputs.image_tag }}
           DOCKERFILE_TARGET: ${{ steps.leg.outputs.dockerfile_target }}
           VERSION_LABEL: ${{ needs.setup.outputs.version }}
-          VCS_REF: ${{ github.sha }}
+          VCS_REF: ${{ needs.setup.outputs.source_commit }}
+          DISTCC_BUILD_IDENTITY: ${{ needs.setup.outputs.build_identity }}
+          DISTCC_RELEASE_COMMIT: ${{ needs.setup.outputs.release_commit }}
         run: |
+          test "$(git rev-parse --verify HEAD)" = "${VCS_REF}"
           docker build \
             --platform "linux/${{ matrix.platform }}" \
             --file docker/release/Dockerfile \
             --target "${DOCKERFILE_TARGET}" \
             --build-arg "VCS_REF=${VCS_REF}" \
+            --build-arg "DISTCC_BUILD_IDENTITY=${DISTCC_BUILD_IDENTITY}" \
+            --build-arg "DISTCC_RELEASE_COMMIT=${DISTCC_RELEASE_COMMIT}" \
             --build-arg "VERSION=${VERSION_LABEL}" \
             --tag "${IMAGE_TAG}" \
             .
@@ -382,7 +415,7 @@ jobs:
 
           # What: Move latest only for a real tag.
           # Why: A manual build must not replace stable.
-          if [ "${{ github.ref_type }}" = "tag" ]; then
+          if [ "${{ needs.setup.outputs.is_release }}" = "true" ]; then
             latest_tag="${IMAGE_BASE%:*}:latest"
             docker buildx imagetools create \
               --tag "${latest_tag}" \
@@ -391,7 +424,7 @@ jobs:
 
   publish_github_release:
     needs: [setup, build_packages, publish_manifest]
-    if: github.ref_type == 'tag'
+    if: needs.setup.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     # What: Download packages without write grants.
     # Why: The existing CLI identity publishes them.

@@ -1,30 +1,13 @@
 name: Scorecard analysis
 
-# Trial run of OpenSSF Scorecard -- the maintainer explicitly framed this as
-# "test it and see", not a hard commitment to keep it. Results are only
-# uploaded to this repo's own code-scanning alerts (SARIF), not published to
-# the public OpenSSF Scorecard API/badge: publish_results is false below on
-# purpose. Flipping it to true is a separate, later decision for the
-# maintainer, since it makes the score publicly visible.
-#
-# Triggers on push to both current_dev and master (matching codeql.yml's
-# precedent in this repo) rather than upstream Scorecard's own example, which
-# only watches the default branch -- this surfaces trial feedback on
-# current_dev immediately instead of only after a master promotion.
-# branch_protection_rule re-runs the analysis whenever branch protection
-# settings change, since several Scorecard checks (Branch-Protection,
-# Code-Review) score those settings directly. schedule gives a periodic
-# refresh independent of any push, same rationale as this repo's other
-# weekly-cadence workflows (c-build.yml, codeql.yml, master-heartbeat.yml).
+# What: Scan the supported default branch.
+# Why: Scorecard rejects non-default branch pushes.
 on:
   push:
     branches:
-      - current_dev
       - master
   branch_protection_rule:
   schedule:
-    # Weekly, Sunday 06:00 UTC -- after codeql.yml's 05:00 UTC Sunday scan
-    # and c-build.yml's 03:00 UTC daily scan, avoiding both.
     - cron: '0 6 * * 0'
   workflow_dispatch:
 
@@ -37,18 +20,11 @@ permissions: read-all
 jobs:
   analysis:
     name: Scorecard analysis
+    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    # Deliberately excluded from issue #361's fix (caveat 3): a real
-    # cost/benefit call left to the maintainer, not bundled into this pass.
+    # What: Allow checkout and repository SARIF upload.
+    # Why: Job permissions replace the read-only defaults.
     permissions:
-      # security-events: write lets the SARIF upload step publish to this
-      # repo's code-scanning alerts. id-token: write is unused while
-      # publish_results is false, but kept so flipping that flag later (see
-      # note above) doesn't also require a follow-up permissions change.
-      # contents: read is required here because this job-level block
-      # replaces (rather than adds to) the workflow-level `read-all` --
-      # without it, actions/checkout below has no contents permission at
-      # all on a repo/token where scope enforcement is strict.
       contents: read
       security-events: write
       id-token: write
@@ -63,8 +39,8 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          # Trial mode: keep the score out of the public OpenSSF API/badge
-          # until the maintainer decides to publish it.
+          # What: Keep Scorecard results in repository SARIF.
+          # Why: The trial does not publish to the public API.
           publish_results: false
 
       - name: Upload SARIF as an artifact
