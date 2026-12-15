@@ -19,7 +19,7 @@ actual YAML before relying on this after a workflow file changes.
 | `changelog-update-on-release.yml` | `release: published` (guarded to non-prerelease), `workflow_dispatch` | Inserts release notes into `CHANGELOG.md`, commits to `current_dev` | commit to `current_dev` |
 | `clusterfuzzlite-pr.yml` | `pull_request`, path-filtered `src/**`, `test/fuzz/**`, `.clusterfuzzlite/**` | Fuzzes `test/fuzz/fuzz_rpc_argv.c` | SARIF |
 | `codeql.yml` | `push`/`pull_request` (unfiltered), `workflow_dispatch`, `schedule 05:00 Sun` | CodeQL Advanced Setup, matrix `[c-cpp, python, actions]`, each leg gated by its own path-based `changes` job | SARIF -> code-scanning |
-| `labeler.yml` | `pull_request_target: [opened, synchronize]` | Applies `.github/labeler.yml`'s path-based labels | PR labels |
+| `labeler.yml` | `pull_request: [opened, synchronize]` | Applies `.github/labeler.yml`'s path-based labels to PRs from branches in this repository; fork PRs need manual labels | PR labels |
 | `master-heartbeat.yml` | `workflow_dispatch`, `schedule 05:00 Mon` | Weekly real ccache build fully distributed against `master`; independent control build to classify failures | job summary, standing nightly-broken issue |
 | `nightly-publish.yml` | `workflow_dispatch`, `schedule 04:00 daily` (weekly Samba e2e schedule commented out) | Builds+tests+publishes a moving `nightly` channel from `current_dev`: packages, `distcc-ng-nightly:latest` image, `nightly` pre-release | GHCR image, moved tag+pre-release, standing issue |
 | `openssf-baseline-recheck.yml` | `workflow_dispatch`, `schedule 06:00 1st/15th` | Re-checks OpenSSF Best Practices Baseline criteria against issue #312 | issue comment |
