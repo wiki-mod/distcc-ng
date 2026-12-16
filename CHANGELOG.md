@@ -5,7 +5,7 @@ All notable changes to distcc-ng will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning continues distcc's own numbering (currently based on distcc 3.4),
 with a `<version>-NG` suffix marking this fork's own releases — e.g. `3.5.0-NG`.
-See `doc/release-versioning.md` for the full versioning and release process.
+See [the canonical release sequence](doc/combined-test-and-release_checklist.md#canonical-release-sequence) for the full versioning and release process.
 
 <!-- insertion marker -->
 
@@ -83,6 +83,10 @@ See `doc/release-versioning.md` for the full versioning and release process.
   end-to-end packaging run producing all four installable packages.
 
 ### Fixed
+
+- Fix GDB lookup of split DWARF data after remote builds. Use the normal Pump
+  protocol for unambiguous option values that resemble a split flag. Keep
+  custom-named outputs and compiler-dependent split flag operands local.
 
 - Distinguish development builds from exact release-tag builds in the
   client and server version output, including packaged and container builds.

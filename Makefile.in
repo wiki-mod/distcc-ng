@@ -2,21 +2,21 @@
 # Copyright (C) 2002, 2003, 2004, 2025 by Martin Pool
 
 
-## VARIABLES
 
 PACKAGE = @PACKAGE_NAME@
 VERSION = @PACKAGE_VERSION@
 PACKAGE_TARNAME = @PACKAGE_TARNAME@
 SHELL = @SHELL@
 
-# What: Keep substitutions in Make.
-# Why: Values may include recursive Make references.
+# What: Keeps toolchain flags recursively expanded.
+# Why: Substituted flags may reference Make variables.
 
 CFLAGS = @CFLAGS@ @POPT_CFLAGS@
 WERROR_CFLAGS = @WERROR_CFLAGS@
 PYTHON_CFLAGS = @PYTHON_CFLAGS@
-# What: Add include flags for bundled popt.
-# Why: System headers are already supplied by pkg-config.
+# What: Adds includes for bundled popt.
+# Why: The system library supplies flags via pkg-config.
+# From: #63 #170
 POPT_INCLUDES = @POPT_INCLUDES@
 
 LDFLAGS = @LDFLAGS@
@@ -79,8 +79,8 @@ INSTALL_SCRIPT = @INSTALL_SCRIPT@
 # Why: Ordinary PATH can include distcc masquerades.
 RESTRICTED_PATH = /usr/local/bin:/bin:/usr/bin
 
-# What: Select directories for installation checks.
-# Why: Use the configured bindir to check that prefix.
+# What: Defaults installation checks to restricted PATH.
+# Why: A configured prefix may be selected explicitly.
 DISTCC_INSTALLATION = $(RESTRICTED_PATH)
 
 dist_files =							\
@@ -114,16 +114,18 @@ dist_lzo = lzo/minilzo.c \
 	lzo/lzodefs.h \
 	lzo/.stamp-conf.in
 
-# What: Include the conditional bundled popt objects.
-# Why: Archives need the fallback even with system popt.
+# What: Lists the bundled popt objects.
+# Why: Fallback supports builds without system popt.
+# From: #63 #170
 popt_OBJS = popt/popt.o popt/poptconfig.o popt/popthelp.o \
 	popt/poptparse.o popt/poptint.o
 
 popt_SRC = popt/popt.c popt/poptconfig.c popt/popthelp.c \
 	popt/poptparse.c popt/poptint.c
 
-# What: Track lookup3.c as an included source.
-# Why: poptint.c includes it instead of linking an object.
+# What: Distributes lookup3.c with the popt headers.
+# Why: poptint.c includes it rather than linking it.
+# From: #63 #170
 popt_HEADERS = popt/popt.h popt/poptint.h popt/system.h popt/lookup3.c
 
 popt_EXTRA = popt/README.popt popt/COPYING popt/.stamp-conf.in popt/POPT_VERSION
@@ -201,6 +203,7 @@ test_SOURCE = test/comfychair.py \
 	test/onetest.py \
 	test/pump_include_server_path_test.py \
 	test/pump_shutdown_pid_identity_test.py \
+	test/pump_split_dwarf_debugger_test.py \
 	test/testdistcc.py \
 	find_c_extension.sh
 
@@ -303,8 +306,9 @@ h_hosts_obj = src/h_hosts.o $(common_obj)
 h_ssh_obj = src/h_ssh.o $(common_obj) src/ssh.o
 h_argvtostr_obj = src/h_argvtostr.o $(common_obj)
 h_strip_obj = src/h_strip.o $(common_obj) src/strip.o
-# What: Link the dopt helper with the popt fallback.
-# Why: dopt.o references popt even in the test helper.
+# What: Links the dopt helper with the popt fallback.
+# Why: dopt.o references popt outside the daemon too.
+# From: #63 #170
 h_dopt_obj = src/h_dopt.o $(common_obj) src/dopt.o src/access.o @BUILD_POPT@
 h_stats_obj = src/h_stats.o src/h_stats_stats.o $(common_obj) src/srvnet.o \
 	      src/access.o
@@ -411,8 +415,8 @@ MEN = $(man1_MEN)
 gnome_data = gnome/distccmon-gnome.png	\
 	gnome/distccmon-gnome.desktop
 
-# What: Install distccd in the executable directory.
-# Why: SSH-modes can run it from a non-root PATH.
+# What: Installs distccd in the executable directory.
+# Why: SSH mode must find it without a root PATH.
 
 
 
@@ -459,8 +463,6 @@ check_include_server_PY = \
 	include_server/basics_test.py
 
 
-######################################################################
-## IMPLICIT BUILD rules
 
 .SUFFIXES: .html .latte .o .c
 
@@ -468,13 +470,11 @@ check_include_server_PY = \
 	$(CC) $(CPPFLAGS) $(WERROR_CFLAGS) $(CFLAGS) -o $@ -c $<
 
 
-######################################################################
-## OVERALL targets
 
 .PHONY: all include-server
 
-# What: Keep all ahead of other ordinary targets.
-# Why: GNU Make uses the first rule as the default.
+# What: Keeps all ahead of other ordinary targets.
+# Why: Make selects the first eligible default target.
 
 all: $(bin_PROGRAMS) $(sbin_PROGRAMS) pump include-server
 
@@ -482,8 +482,6 @@ Makefile: Makefile.in src/config.h.in config.status
 	./config.status
 
 
-######################################################################
-## BUILD targets
 
 # What: Track configure inputs through the stamp.
 # Why: The unchanged header would retrigger a bare rule.
@@ -500,8 +498,9 @@ pump: pump.in config.status
 
 -include */*.d
 
-# What: Build bundled popt with its own flags.
-# Why: Vendor warnings must not break fallback builds.
+# What: Sets flags on bundled popt objects only.
+# Why: Vendor declarations differ from the main build.
+# From: #63 #170
 $(popt_OBJS): CFLAGS += -Wno-unused -Wno-unused-parameter -DPOPT_SYSCONFDIR="\"$(sysconfdir)\"" -DPACKAGE="\"distcc\""
 
 distcc@EXEEXT@: $(distcc_obj)
@@ -632,13 +631,11 @@ include-server:
 	fi
 
 
-######################################################################
-## DIST TARGETS
 
 .PHONY: dist distcheck dist-sign dist-files
 
-# What: Set up the source archive via prerequisites.
-# Why: Parallel targets need their own directories.
+# What: Stages the files and creates the source archives.
+# Why: Generated inputs must join the tracked files.
 
 
 
@@ -653,8 +650,8 @@ dist:
 	rm -f "$(tarball)"
 	rm -fr "$(distdir)"
 
-# What: Test a build and install outside the source tree.
-# Why: Distclean must leave only the original archive.
+# What: Tests a build and install outside the source tree.
+# Why: The VPATH build must clean every generated file.
 distcheck: dist
 	[ ! -d +distcheck ] || chmod -R u+w +distcheck
 	rm -rf '+distcheck'
@@ -696,8 +693,6 @@ dist-files: $(dist_files)
 	done
 
 
-######################################################################
-## BUILD manual targets
 
 man/distcc_1.html: man/distcc.1
 	troff2html -man "$(srcdir)"/man/distcc.1 > $@
@@ -717,8 +712,6 @@ man/pump_1.html: man/pump.1
 man/include_server_1.html: man/include_server.1
 	troff2html -man "$(srcdir)"/man/include_server.1 > $@
 
-######################################################################
-## CHECK targets for code that has been build.
 
 .PHONY: check_programs
 .PHONY: maintainer-check-no-set-path distcc-maintainer-check
@@ -727,6 +720,8 @@ man/include_server_1.html: man/include_server.1
 .PHONY: check
 .PHONY: lzo-check valgrind-check single-test pump-single-test
 
+# What: Builds test helpers and the binaries they check.
+# Why: The helpers are not part of a normal install.
 check_programs: $(check_PROGRAMS) $(bin_PROGRAMS)
 
 TESTDISTCC_OPTS =
@@ -751,6 +746,8 @@ maintainer-check-no-set-path: pump
 	    "$(builddir)/pump"; \
 	fi
 
+# What: Runs the client suite against the build directory.
+# Why: A userspace masquerade must not replace its tools.
 distcc-maintainer-check: check_programs
 	 $(MAKE) PATH="`pwd`:$(RESTRICTED_PATH)" \
 	   TESTDISTCC_OPTS="$(TESTDISTCC_OPTS)" maintainer-check-no-set-path
@@ -790,6 +787,9 @@ include-server-maintainer-check: include-server
 	    (echo "No include-server tests were run." 1>&2 && exit 1); \
 	fi
 
+# What: Runs build-tree checks with the Pump wrapper.
+# Why: Remote debug names need a real Pump compile.
+# From: #398 #527
 pump-maintainer-check: pump include-server check_programs
 	@if [ -d "$(include_server_builddir)" ]; then \
 	  DISTCC_HOSTS='<invalid>,cpp,lzo' \
@@ -798,12 +798,24 @@ pump-maintainer-check: pump include-server check_programs
 	        PYTHONOPTIMIZE=0 \
 	        RESTRICTED_PATH="$(RESTRICTED_PATH)" \
 	        TESTDISTCC_OPTS="--pump $(TESTDISTCC_OPTS)" \
-	        distcc-maintainer-check; \
+	        distcc-maintainer-check split-dwarf-debugger-check; \
 	fi
 
+.PHONY: split-dwarf-debugger-check
+# What: Exercises split debug data under the Pump wrapper.
+# Why: Remote filenames must resolve after local linking.
+# From: #398 #527
+split-dwarf-debugger-check: check_programs
+	PATH="`pwd`:$(RESTRICTED_PATH)" \
+	  $(PYTHON) "$(srcdir)/test/pump_split_dwarf_debugger_test.py"
+
+# What: Runs the client, include-server and Pump checks.
+# Why: Build-only success cannot verify include scanning.
 maintainer-check: distcc-maintainer-check include-server-maintainer-check \
 	pump-maintainer-check
 
+# What: Selects the normal or non-Pump suite.
+# Why: Pump's include analysis needs Python.
 check:
 	@if test -n "$(PYTHON)"; then \
 	   $(MAKE) maintainer-check; \
@@ -812,17 +824,25 @@ check:
 	   $(MAKE) distcc-maintainer-check; \
 	fi
 
+# What: Runs the maintainer suite with the LZO option.
+# Why: A default compressor would not exercise LZO.
 lzo-check:
 	$(MAKE) TESTDISTCC_OPTS=--lzo maintainer-check
 
+# What: Runs the maintainer suite with Valgrind.
+# Why: Memory faults may evade normal test assertions.
 valgrind-check:
 	$(MAKE) TESTDISTCC_OPTS=--valgrind maintainer-check
 
 TESTNAME = NoDetachDaemon_Case
+# What: Runs a named test using the build directory.
+# Why: A single case can be repeated without the suite.
 single-test: check_programs
 	PATH="`pwd`:$(RESTRICTED_PATH)" \
 	    $(PYTHON) "$(srcdir)/test/onetest.py" $(TESTDISTCC_OPTS) $(TESTNAME)
 
+# What: Runs one case under the Pump wrapper.
+# Why: The include server must be active for Pump tests.
 pump-single-test: pump include-server check_programs
 	DISTCC_HOSTS='<invalid>,cpp,lzo' \
 	    "$(builddir)/pump" \
@@ -831,12 +851,12 @@ pump-single-test: pump include-server check_programs
 	        TESTDISTCC_OPTS="--pump $(TESTDISTCC_OPTS)" \
 	        single-test
 
-######################################################################
-## CHECK targets for code that has been installed.
 
 .PHONY: pump-installcheck distcc-installcheck maintainer-installcheck
 .PHONY: installcheck verify-binaries-installcheck daemon-installcheck
 
+# What: Checks that every installed binary is discoverable.
+# Why: An unrelated PATH binary could hide a missing one.
 verify-binaries-installcheck:
 	@echo "Locating binaries in" \
 	      "DISTCC_INSTALLATION='$(DISTCC_INSTALLATION)'"
@@ -860,6 +880,8 @@ distcc-installcheck: $(check_PROGRAMS)
 	  TESTDISTCC_OPTS="$(TESTDISTCC_OPTS)" \
 	  $(MAKE) maintainer-check-no-set-path
 
+# What: Runs the installed Pump with installed tools.
+# Why: A build-tree wrapper can hide packaging defects.
 pump-installcheck:
 	which_loc=`which which`; \
 	pump_loc=`PATH="$(DISTCC_INSTALLATION)" "$$which_loc" pump`; \
@@ -874,6 +896,8 @@ pump-installcheck:
 maintainer-installcheck: verify-binaries-installcheck distcc-installcheck \
 	pump-installcheck
 
+# What: Selects installation verification by Python setting.
+# Why: The installed Pump checks need an interpreter.
 installcheck:
 	@if test -n "$(PYTHON)"; then \
 	   $(MAKE) maintainer-installcheck; \
@@ -885,12 +909,13 @@ installcheck:
 	   false; \
 	fi
 
-# What: Compile through the installed client and daemon.
-# Why: Daemon access must permit the loopback address.
-# What: Select the installed Pump executable.
-# Why: Debian packages name it distcc-pump.
-# From: #485
+# What: Defaults the installed wrapper name to pump.
+# Why: Debian packages can select distcc-pump instead.
+# From: #485 #702
 daemon-installcheck: PUMP ?= pump
+# What: Compiles through the installed client and daemon.
+# Why: Loopback access must work with fallback disabled.
+# From: #196 #485 #702
 daemon-installcheck:
 	mkdir -p _testtmp && \
 	    dir=`mktemp -d _testtmp/daemon-installcheck.XXXXXX` && \
@@ -907,8 +932,6 @@ daemon-installcheck:
 	    cd ../.. && rm -rf "$$dir"
 
 
-######################################################################
-## CLEAN targets
 
 .PHONY: clean clean-autoconf clean-lzo clean-popt clean-include-server
 .PHONY: maintainer-clean maintainer-clean-autoconf distclean distclean-autoconf
@@ -932,8 +955,9 @@ clean-autoconf:
 clean-lzo:
 	rm -f lzo/*.[od] lzo/testmini
 
-# What: Clean bundled popt objects when present.
+# What: Cleans the bundled popt objects when present.
 # Why: System-popt builds do not produce these files.
+# From: #63 #170
 clean-popt:
 	rm -f popt/*.[od]
 
@@ -969,14 +993,16 @@ distclean-autoconf:
 distclean: distclean-autoconf clean
 
 
-######################################################################
-## MAINTAINER targets
 
 .PHONY: rpm deb install-deb
 
-# What: Export the configured Python ABI for packaging.
+# What: Exports the configured Python ABI for packaging.
 # Why: Both formats ship the same native Pump extension.
+# From: #702
 rpm deb: export DISTCC_PACKAGE_PYTHON_VERSION = @PYTHON_VERSION@
+# What: Exports release identity and commit for packaging.
+# Why: Versions and provenance must match package inputs.
+# From: #460 #700 #702 #703
 rpm deb: export DISTCC_BUILD_IDENTITY = @DISTCC_BUILD_VERSION@
 rpm deb: export DISTCC_RELEASE_COMMIT = @DISTCC_RELEASE_COMMIT@
 
@@ -1003,7 +1029,6 @@ alldist: deb
 	@ls -1 packaging/$(rpm_glob_pattern)
 	@ls -1 packaging/$(deb_glob_pattern)
 
-### INSTALL (and UNINSTALL) targets
 
 .PHONY: showpaths install install-programs install-include-server
 .PHONY: install-man install-doc install-example install-gnome-data

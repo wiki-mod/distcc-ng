@@ -58,16 +58,13 @@
 #include "exitcode.h"
 #include "snprintf.h"
 
-            /* I will make a man more precious than fine
-             * gold; even a man than the golden wedge of
-             * Ophir.
-             *        -- Isaiah 13:12 */
 
 
-/* Log this process's own and its children's resource usage before
- * exiting with @p exitcode; a failed getrusage() logs a warning and
- * exits anyway rather than aborting, since the exit itself must not
- * be blocked by a diagnostics-only failure. */
+/*
+ * What: Logs resource usage before exiting.
+ * Why: Sampling failures must not block process exit.
+ * From: #371, #373
+ */
 void dcc_exit(int exitcode)
 {
     struct rusage self_ru, children_ru;
@@ -81,7 +78,6 @@ void dcc_exit(int exitcode)
         memset(&children_ru, 0, sizeof children_ru);
     }
 
-    /* NB fields must match up for microseconds */
     rs_log(RS_LOG_INFO,
            "exit: code %d; self: %d.%06d user %d.%06d sys; children: %d.%06d user %d.%06d sys",
            exitcode,
@@ -94,10 +90,11 @@ void dcc_exit(int exitcode)
 }
 
 
-/* Return true if @p tiger ends with @p tail. Both arguments are asserted
- * non-NULL: every caller in this codebase passes a literal or an
- * already-validated string, so a NULL here signals a caller bug, not a
- * runtime condition to handle gracefully. */
+/*
+ * What: Tests for a suffix on a validated string.
+ * Why: Null arguments indicate a caller invariant bug.
+ * From: #371, #373
+ */
 int str_endswith(const char *tail, const char *tiger)
 {
     size_t len_tail, len_tiger;
@@ -115,10 +112,11 @@ int str_endswith(const char *tail, const char *tiger)
 }
 
 
-/* Return true if @p worm starts with @p head. Both arguments are asserted
- * non-NULL for the same reason as str_endswith() above: every real call
- * site already guarantees non-NULL strings, so a NULL here is a caller
- * bug to catch immediately rather than a case to handle. */
+/*
+ * What: Tests for a prefix on a validated string.
+ * Why: Null arguments indicate a caller invariant bug.
+ * From: #371, #373
+ */
 int str_startswith(const char *head, const char *worm)
 {
     assert(head != NULL);
@@ -129,18 +127,11 @@ int str_startswith(const char *head, const char *worm)
 
 
 
-/**
- * Skim through NULL-terminated @p argv, looking for @p s.
- *
- * Unused dead code: no caller exists anywhere in this project's real
- * history -- `git log -S "argv_contains(" --` against this branch's own
- * ancestry shows only the definition's original 2008 import and its
- * later file-move commits, never a commit adding a call site. @p argv
- * and @p s are still asserted non-NULL rather than handled as an
- * empty-result case: an actual NULL here would mean the argv array
- * itself was never built, which is a caller bug worth catching
- * immediately instead of silently returning "not found".
- **/
+/*
+ * What: Finds a complete string in the argument vector.
+ * Why: An unbuilt vector is a caller invariant bug.
+ * From: #371, #373
+ */
 int argv_contains(char **argv, const char *s)
 {
     assert(argv != NULL);
@@ -155,17 +146,18 @@ int argv_contains(char **argv, const char *s)
 }
 
 
-/**
- * Redirect a file descriptor into (or out of) a file.
- *
- * Used, for example, to catch compiler error messages into a
- * temporary file.
- **/
+/*
+ * What: Redirects a descriptor to a named file.
+ * Why: Children inherit fixed descriptor numbers.
+ */
 int dcc_redirect_fd(int fd, const char *fname, int mode)
 {
     int newfd;
 
-    /* ignore errors */
+    /*
+     * What: Closes the descriptor before reopening it.
+     * Why: The requested slot can already be unused.
+     */
     close(fd);
 
     newfd = open(fname, mode, 0666);
@@ -183,8 +175,10 @@ int dcc_redirect_fd(int fd, const char *fname, int mode)
 
 
 
-/* Return this host's name, cached in a static buffer after the first
- * successful lookup; "UNKNOWN" if gethostname() fails. */
+/*
+ * What: Returns the cached host name or UNKNOWN.
+ * Why: Repeated diagnostics need no fresh lookup.
+ */
 char *dcc_gethostname(void)
 {
     static char myname[100] = "\0";
@@ -198,10 +192,10 @@ char *dcc_gethostname(void)
 }
 
 
-/**
- * Look up a boolean environment option, which must be either "0" or
- * "1".  The default, if it's not set or is empty, is @p default.
- **/
+/*
+ * What: Reads 0 or 1 from an environment setting.
+ * Why: Missing or invalid text keeps the caller default.
+ */
 int dcc_getenv_bool(const char *name, int default_value)
 {
     const char *e;
@@ -220,17 +214,17 @@ int dcc_getenv_bool(const char *name, int default_value)
 
 #define IS_LEGAL_DOMAIN_CHAR(c) (isalnum((uint8_t)c) || ((c) == '-') || ((c) == '.'))
 
-/* Copy domain part of hostname to static buffer.
- * If hostname has no domain part, returns -1.
- * If domain lookup fails, returns -1.
- * Otherwise places pointer to domain in *domain_name and returns 0.
- *
- * This should yield the same result as the linux command
- * 'dnsdomainname' or 'hostname -d'.
- **/
+/*
+ * What: Returns the domain suffix of the host name.
+ * Why: Qualified environment names can avoid DNS.
+ */
 int dcc_get_dns_domain(const char **domain_name)
 {
-#if 0 /* Too expensive */
+/*
+ * What: Keeps the unconditional FQDN lookup disabled.
+ * Why: DNS retries can delay the hostname lookup.
+ */
+#if 0
 
     static char host_name[1024];
     struct hostent *h;
@@ -251,37 +245,38 @@ int dcc_get_dns_domain(const char **domain_name)
     host_name[sizeof(host_name) - 1] = '\0';
     *domain_name = strchr(h->h_name, '.');
 
-#else  /* cheaper */
+#else
     const char *envh, *envh2;
     int i;
     const int MAXDOMAINLEN = 512;
 
-    /* Kludge for speed: Try to retrieve FQDN from environment.
-     * This can save many milliseconds on a network that's busy and lossy
-     * (glibc retries DNS operations very slowly).
-     */
-
-    /* Solaris, BSD tend to put it in HOST.
-     * (Some flavors of Linux put the non-qualified hostname in HOST,
-     *  so ignore this if it doesn't have a dot in it.)
+    /*
+     * What: Accepts a qualified name from HOST.
+     * Why: Many shells supply an unqualified HOST value.
      */
     envh = getenv("HOST");
     if (envh && !strchr(envh, '.'))
         envh = NULL;
 
-    /* Some flavors of Linux put the FQDN in HOSTNAME when
-     * logged in interactively, but not when ssh'd in noninteractively.
-     * Ubuntu's bash puts it in HOSTNAME but doesn't export it!
+    /*
+     * What: Checks HOSTNAME as another qualified name source.
+     * Why: The shell may not export its hostname setting.
      */
     envh2 = getenv("HOSTNAME");
     if (envh2 && !strchr(envh2, '.'))
         envh2 = NULL;
 
-    /* Pick the 'better' of the two.  Longer is usually better. */
+    /*
+     * What: Prefers the longer qualified name.
+     * Why: One environment value can omit domain labels.
+     */
     if (envh2 && (!envh || (strlen(envh) < strlen(envh2))))
         envh = envh2;
 
-    /* If the above didn't work out, fall back to the real way. */
+    /*
+     * What: Falls back to the system host name and resolver.
+     * Why: Neither environment variable is guaranteed usable.
+     */
     if (!envh || !strchr(envh, '.')) {
         static char host_name[1024];
         struct hostent *h;
@@ -291,9 +286,11 @@ int dcc_get_dns_domain(const char **domain_name)
         if (ret != 0)
             return -1;
 
-        /* If hostname has a dot in it, assume it's the DNS address */
+        /*
+         * What: Resolves the host name when it is unqualified.
+         * Why: A dotted hostname already carries a domain suffix.
+         */
         if (!strchr(host_name, '.')) {
-            /* Otherwise ask DNS what our full hostname is */
             h = gethostbyname(host_name);
             if (h == NULL) {
                 rs_log_error("failed to look up self \"%s\": %s", host_name,
@@ -306,7 +303,10 @@ int dcc_get_dns_domain(const char **domain_name)
         envh = host_name;
     }
 
-    /* validate to avoid possible errors from bad chars or huge value */
+    /*
+     * What: Validates the length and characters of the name.
+     * Why: Environment values are not trusted as DNS names.
+     */
     for (i=0; envh[i] != '\0'; i++) {
         if (i > MAXDOMAINLEN || !IS_LEGAL_DOMAIN_CHAR(envh[i])) {
             rs_log_error("HOST/HOSTNAME present in environment but illegal: '%s'", envh);
@@ -320,44 +320,32 @@ int dcc_get_dns_domain(const char **domain_name)
         return -1;
 
     (*domain_name)++;
-    /* Return 0 on success, or -1 if the domain name is illegal, e.g. empty */
     return ((*domain_name)[0] == '\0') ? -1 : 0;
 }
 
 
 
-/**
- * Set the `FD_CLOEXEC' flag of DESC if VALUE is nonzero,
- * or clear the flag if VALUE is 0.
- *
- * From the GNU C Library examples.
- *
- * @returns 0 on success, or -1 on error with `errno' set.
- **/
+/*
+ * What: Changes the close-on-exec flag on a descriptor.
+ * Why: Other descriptor flags must survive the update.
+ */
 int set_cloexec_flag (int desc, int value)
 {
     int oldflags = fcntl (desc, F_GETFD, 0);
-    /* If reading the flags failed, return error indication now. */
     if (oldflags < 0)
         return oldflags;
-    /* Set just the flag we want to set. */
     if (value != 0)
         oldflags |= FD_CLOEXEC;
     else
         oldflags &= ~FD_CLOEXEC;
-    /* Store modified flag word in the descriptor. */
     return fcntl (desc, F_SETFD, oldflags);
 }
 
 
-/**
- * Ignore or unignore SIGPIPE.
- *
- * The server and child ignore it, because distcc code wants to see
- * EPIPE errors if something goes wrong.  However, for invoked
- * children it is set back to the default value, because they may not
- * handle the error properly.
- **/
+/*
+ * What: Switches between ignored and default SIGPIPE.
+ * Why: Distcc uses EPIPE; children may need the signal.
+ */
 int dcc_ignore_sigpipe(int val)
 {
     if (signal(SIGPIPE, val ? SIG_IGN : SIG_DFL) == SIG_ERR) {
@@ -369,15 +357,10 @@ int dcc_ignore_sigpipe(int val)
     return 0;
 }
 
-/**
- * Search through the $PATH looking for a directory containing a file called
- * @p compiler_name, which is a symbolic link containing the string "distcc".
- *
- * Trim the path to just after the *last* such directory.
- *
- * If we find a distcc masquerade dir on the PATH, remove all the dirs up
- * to that point.
- **/
+/*
+ * What: Trims PATH after the last compiler masquerade.
+ * Why: Recursive compiler discovery must be avoided.
+ */
 int dcc_trim_path(const char *compiler_name)
 {
     const char *envpath, *newpath, *p, *n;
@@ -393,8 +376,10 @@ int dcc_trim_path(const char *compiler_name)
     rs_trace("original PATH %s", envpath);
     rs_trace("looking for \"%s\"", compiler_name);
 
-    /* Allocate a buffer that will let us append "/cc" onto any PATH
-     * element, even if there is only one item in the PATH. */
+    /*
+     * What: Allocates space for a PATH component and command.
+     * Why: One PATH entry can occupy the whole PATH string.
+     */
     if (!(buf = malloc(strlen(envpath)+1+strlen(compiler_name)+1))) {
         rs_log_error("failed to allocate buffer for PATH munging");
         return EXIT_OUT_OF_MEMORY;
@@ -412,14 +397,13 @@ int dcc_trim_path(const char *compiler_name)
 
         sprintf(buf + len, "/%s", compiler_name);
         if (lstat(buf, &sb) == -1)
-            continue;           /* ENOENT, EACCESS, etc */
+            continue;
         if (!S_ISLNK(sb.st_mode))
             break;
         if ((len = readlink(buf, linkbuf, sizeof linkbuf)) <= 0)
             continue;
         linkbuf[len] = '\0';
         if (strstr(linkbuf, "distcc")) {
-            /* Set newpath to the part of the PATH past our match. */
             newpath = n;
         }
     }
@@ -435,7 +419,10 @@ int dcc_trim_path(const char *compiler_name)
     return 0;
 }
 
-/* Set the PATH environment variable to the indicated value. */
+/*
+ * What: Installs a new PATH value in the environment.
+ * Why: The environment retains the allocated buffer.
+ */
 int dcc_set_path(const char *newpath)
 {
     char *buf;
@@ -449,13 +436,13 @@ int dcc_set_path(const char *newpath)
         rs_log_error("putenv PATH failed");
         return EXIT_FAILURE;
     }
-    /* We must leave "buf" allocated. */
     return 0;
 }
 
-/* Return the supplied path with the current-working directory prefixed (if
- * needed) and all "dir/.." references removed.  Supply path_len if you want
- * to use only a substring of the path string, otherwise make it 0. */
+/*
+ * What: Returns a lexically normalized absolute path.
+ * Why: Remote path mapping must not follow symlinks.
+ */
 char *dcc_abspath(const char *path, int path_len)
 {
     static char buf[MAXPATHLEN];
@@ -504,25 +491,29 @@ char *dcc_abspath(const char *path, int path_len)
     return buf;
 }
 
-/* Return -1 if a < b, 0 if a == b, and 1 if a > b */
+/*
+ * What: Compares two timevals for ordering.
+ * Why: Second equality requires a microsecond comparison.
+ */
 int dcc_timecmp(struct timeval a, struct timeval b) {
     if (a.tv_sec < b.tv_sec) {
         return -1;
     } else if (a.tv_sec > b.tv_sec) {
         return 1;
     } else if (a.tv_usec < b.tv_usec) {
-        /* at this point their tv_sec must be the same */
         return -1;
     } else if (a.tv_usec > b.tv_usec) {
         return 1;
     } else {
-        /* they must be equal */
         return 0;
     }
 }
 
 
-/* Return the current number of running processes. */
+/*
+ * What: Reads the runnable task count on Linux.
+ * Why: Other systems cannot supply this procfs count.
+ */
 int dcc_getcurrentload(void) {
 #if defined(linux)
   double stats[3];
@@ -548,12 +539,10 @@ int dcc_getcurrentload(void) {
 #endif
 }
 
-/**
- *  Wrapper for getloadavg() that tries to return all 3 samples, and reports
- *  -1 for those samples that are not available.
- *
- *  Averages are over the last 1, 5, and 15 minutes, respectively.
- **/
+/*
+ * What: Fills the one-, five- and fifteen-minute loads.
+ * Why: Missing samples must be distinguishable from zero.
+ */
 void dcc_getloadavg(double loadavg[3]) {
   int num;
   int i;
@@ -564,8 +553,6 @@ void dcc_getloadavg(double loadavg[3]) {
   num = 0;
 #endif
 
-  /* If getloadavg() didn't return 3 we want to fill
-   * in the invalid elements with -1 */
   if (num < 0)
       num = 0;
 
@@ -574,15 +561,10 @@ void dcc_getloadavg(double loadavg[3]) {
 }
 
 
-/**
- * Duplicate the part of the string @p psrc up to a character in @p sep
- * (or end of string), storing the result in @p pdst.  @p psrc is updated to
- * point to the terminator.  (If the terminator is not found it will
- * therefore point to \0.
- *
- * If there is no more string, then @p pdst is instead set to NULL, no
- * memory is allocated, and @p psrc is not advanced.
- **/
+/*
+ * What: Copies one prefix and advances its input cursor.
+ * Why: The caller must retain the separator for parsing.
+ */
 int dcc_dup_part(const char **psrc, char **pdst, const char *sep)
 {
     size_t len;
@@ -605,8 +587,10 @@ int dcc_dup_part(const char **psrc, char **pdst, const char *sep)
 
 
 
-/* Unlink @p fname, treating "already gone" (ENOENT) as success rather
- * than an error. */
+/*
+ * What: Unlinks a path and accepts a missing file.
+ * Why: Repeated cleanup must not fail after removal.
+ */
 int dcc_remove_if_exists(const char *fname)
 {
     if (unlink(fname) && errno != ENOENT) {
@@ -618,13 +602,8 @@ int dcc_remove_if_exists(const char *fname)
 }
 
 /*
- * Returns the absolute path of *command by searching each subpath of PATH.
- *
- * Input *command is either "c++" or "cc".
- * **out points to a newly allocated buffer holding the absolute path,
- * such as "/usr/bin/cc".
- *
- * Skip any path compenents that include the substring "distcc" to avoid loops.
+ * What: Finds an executable command along PATH.
+ * Why: Skipping masquerade directories prevents recursion.
  */
 int dcc_which(const char *command, char **out)
 {
@@ -665,23 +644,20 @@ int dcc_which(const char *command, char **out)
 }
 
 #ifdef linux
-/* Returns the value from the "MemAvailable" line in the opened file stream,
- * that is expected to have the /proc/meminfo (proc(5)) format, converted to MB
- * (or -1 if the information is not available).
- * The file is closed by this function! */
+/*
+ * What: Reads available memory in MiB and closes the file.
+ * Why: Callers distinguish unavailable memory with -1.
+ */
 static int dcc_get_proc_meminfo_mem_available(FILE* f) {
     int mem_available = -1;
     char line[512];
 
     char key[128];
-    /* Defence-in-depth: value/unit are only ever read after the loop's `break`,
-     * which fires strictly after `sscanf(...) == 3` has freshly written them, so
-     * an uninitialised read is not reachable today (the fgets==NULL / zero-line
-     * exits are all caught by the feof/ferror guard below, which returns early).
-     * Initialising at declaration keeps the function safe even if a future
-     * refactor breaks that control-flow invariant. This also silences a CodeQL
-     * cpp/missing-check-scanf false positive whose definite-assignment model does
-     * not trace the guard fact through the break. */
+    /*
+     * What: Initializes the parsed memory value and unit.
+     * Why: Scan guards must precede all later buffer reads.
+     * From: #143
+     */
     long value = 0;
     char unit[5] = "";
     char magnitude;
@@ -730,9 +706,10 @@ static int dcc_get_proc_meminfo_mem_available(FILE* f) {
 }
 #endif
 
-/* Returns the number of processes in state D, the max non-cc/c++ RSS in kB,
- * the max RSS program's name, and the amount of available memory reported
- * by the kernel (in MB, or -1, if unknown). */
+/*
+ * What: Reads Linux task states and memory statistics.
+ * Why: Unsupported systems return explicit sentinels.
+ */
 void dcc_get_proc_stats(int *num_D,
                         int *mem_available,
                         int *max_RSS,
@@ -752,8 +729,10 @@ void dcc_get_proc_stats(int *num_D,
     char *c;
     int isCC;
 
-    /* If this doesn't cut it for you, see how CVS does it:
-     * http://savannah.nongnu.org/cgi-bin/viewcvs/cvs/ccvs/lib/getpagesize.h */
+    /*
+     * What: Initializes the page-size conversion factor.
+     * Why: Procfs reports resident memory as a page count.
+     */
     if (pagesize == -1) {
 #if HAVE_GETPAGESIZE
         pagesize = getpagesize();
@@ -791,7 +770,11 @@ void dcc_get_proc_stats(int *num_D,
             continue;
         }
 
-        rss_size = (rss_size * pagesize) / 1024; /* get rss_size in KB */
+        /*
+         * What: Converts each RSS sample from pages to KiB.
+         * Why: The published memory counter is not in pages.
+         */
+        rss_size = (rss_size * pagesize) / 1024;
 
         if (state == 'D') {
             (*num_D)++;
@@ -800,7 +783,10 @@ void dcc_get_proc_stats(int *num_D,
         l = strlen(RSS_name);
         c = RSS_name;
 
-        /* check for .*{++,cc} */
+        /*
+         * What: Checks for compiler-like suffixes in the RSS name.
+         * Why: Compiler processes can skew the RSS statistic.
+         */
         isCC = (l >= 2) && ((c[l-1] == 'c' && c[l-2] == 'c')
                                 || (c[l-1] == '+' && c[l-2] == '+'));
         if ((rss_size > *max_RSS) && !isCC) {
@@ -822,19 +808,21 @@ void dcc_get_proc_stats(int *num_D,
 }
 
 
-/* Returns the number of sector read/writes since boot */
+/*
+ * What: Reads Linux disk sector counters since boot.
+ * Why: Individual partition counters would double count.
+ */
 void dcc_get_disk_io_stats(int *n_reads, int *n_writes) {
 #if defined(linux)
     int retval;
     int kernel26 = 1;
     FILE *f;
     int reads, writes;
-    /* Defence-in-depth: minor/dev are only read after `if (retval == EOF ||
-     * retval != 2) break;`, so the fall-through guarantees fscanf wrote both, and
-     * an uninitialised read is not reachable today. Initialising at declaration
-     * keeps this safe against a future refactor of that guard, and silences a
-     * CodeQL cpp/missing-check-scanf false positive whose model does not carry the
-     * break-guard fact into the subsequent use. */
+    /*
+     * What: Initializes the parsed device number and name.
+     * Why: Scan guards must precede all later buffer reads.
+     * From: #143
+     */
     int minor = 0;
     char dev[100] = "";
     char tmp[1024];
@@ -847,15 +835,21 @@ void dcc_get_disk_io_stats(int *n_reads, int *n_writes) {
         if (errno != ENOENT)
             return;
 
-        /* /proc/diskstats does not exist. probably a 2.4 kernel, so try reading
-         * /proc/partitions */
+        /*
+         * What: Falls back to the legacy partitions statistics.
+         * Why: Older kernels can lack the diskstats file.
+         */
         f = fopen("/proc/partitions", "r");
         if (f == NULL)
             return;
         kernel26 = 0;
     }
 
-    if (!kernel26) /* blast away 2 header lines in /proc/partitions */ {
+    /*
+     * What: Advances past the legacy procfs column headings.
+     * Why: The old partitions format starts with headers.
+     */
+    if (!kernel26) {
         retval = fscanf(f,
             "%*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s");
         if (retval == EOF) {
@@ -876,23 +870,31 @@ void dcc_get_disk_io_stats(int *n_reads, int *n_writes) {
         if (minor % 64 == 0
                 && ((dev[0] == 'h' && dev[1] == 'd' && dev[2] == 'a')
                     || (dev[0] == 's' && dev[1] == 'd' && dev[2] == 'a'))) {
-            /* disk stats */
             retval = fscanf(f, " %*d %*d %d %*d %*d %*d %d %*d %*d %*d %*d",
                             &reads, &writes);
             if (retval == EOF || retval != 2)
                 break;
 
-            /* only add stats for disks, so we don't double count */
+            /*
+             * What: Adds sectors only for whole-disk entries.
+             * Why: Their totals already include the partitions.
+             */
             *n_reads += reads;
             *n_writes += writes;
         } else {
 #if 0
-            /* individual partition stats */
+            /*
+             * What: Keeps the per-partition scan disabled.
+             * Why: Per-partition totals would count I/O twice.
+             */
             retval = fscanf(f, " %*d %d %*d %d", &reads, &writes);
             if (retval == EOF || retval != 2)
                 break;
 #endif
-            /* assume the lines aren't longer that 1024 characters */
+            /*
+             * What: Discards the rest of the device row.
+             * Why: Unselected rows must not feed the next scan.
+             */
             if (fgets(tmp, 1024, f) == NULL)
               break;
         }
@@ -907,8 +909,10 @@ void dcc_get_disk_io_stats(int *n_reads, int *n_writes) {
 
 
 #ifndef HAVE_STRLCPY
-/* like strncpy but does not 0 fill the buffer and always null
-   terminates. bufsize is the size of the destination buffer */
+/*
+ * What: Copies a string with bounded NUL termination.
+ * Why: Platforms without strlcpy need the same contract.
+ */
  size_t strlcpy(char *d, const char *s, size_t bufsize)
 {
     size_t len = strlen(s);
@@ -922,9 +926,10 @@ void dcc_get_disk_io_stats(int *n_reads, int *n_writes) {
 #endif
 
 #ifndef HAVE_STRSEP
-/* Compat strsep(): split *str in place at the first character in @p
- * delims, returning the token before it and advancing *str past it;
- * NULL once *str is exhausted. */
+/*
+ * What: Splits one token at a delimiter in place.
+ * Why: Platforms without strsep need compatible parsing.
+ */
 static char* strsep(char** str, const char* delims)
 {
     char* token;
@@ -947,10 +952,9 @@ static char* strsep(char** str, const char* delims)
 }
 #endif
 
-/* Given a string @p input, this function fills a
-   a newly-allocated array of strings with copies of
-   the input's whitespace-separated parts.
-   Returns 0 on success, 1 on error.
+/*
+ * What: Builds a terminated argv from whitespace tokens.
+ * Why: Each token must outlive the mutable input copy.
  */
 int dcc_tokenize_string(const char *input, char ***argv_ptr)
 {
@@ -959,21 +963,21 @@ int dcc_tokenize_string(const char *input, char ***argv_ptr)
     char **ap;
     char *input_copy;
 
-    /* First of all, make a copy of the input string;
-     * this way, we can destroy the copy.
+    /*
+     * What: Copies the input before tokenization.
+     * Why: The in-place splitter mutates its argument.
      */
     input_copy = strdup(input);
     if (input_copy == NULL)
         return 1;
 
-    /* Count the spaces in the string. */
     for (for_count = input_copy; *for_count; for_count++)
         if (isspace((uint8_t)*for_count))
             n_spaces++;
 
-    /* The maximum number of space-delimited strings we
-     * can have is n_spaces + 1, and we need to add another 1 for
-     * the null-termination.
+    /*
+     * What: Reserves pointers for all tokens and the sentinel.
+     * Why: Each separator can bound one additional token.
      */
     *argv_ptr = malloc(sizeof(char*) * (n_spaces + 1 + 1));
     if (*argv_ptr == NULL) {
@@ -984,7 +988,6 @@ int dcc_tokenize_string(const char *input, char ***argv_ptr)
     ap = *argv_ptr;
     while((*ap = strsep(&input_copy, " \t\n")) != NULL) {
 
-        /* If the field is empty, do nothing */
       if (**ap == '\0')
           continue;
 
@@ -1006,12 +1009,10 @@ int dcc_tokenize_string(const char *input, char ***argv_ptr)
 }
 
 #ifndef HAVE_GETLINE
-/* Compat getline() for systems lacking their own: reads one line
- * (delimited by '\n', or EOF) from @p stream into a growable buffer,
- * (re)allocating the lineptr and n outputs as needed. Returns the
- * number of bytes read, or -1 on EOF or allocation failure (see
- * remote.c's caller for how those two are told apart via
- * errno/ferror()). */
+/*
+ * What: Reads one line into a growable caller buffer.
+ * Why: Systems without getline need the same EOF result.
+ */
 ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
     static const int buffer_size_increment = 100;
     char *buffer;
@@ -1022,7 +1023,6 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
 
     if (lineptr == NULL || stream == NULL || n == NULL ||
             (*lineptr == NULL && *n != 0)) {
-        /* Invalid parameters. */
         return -1;
     }
 
@@ -1031,16 +1031,18 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
 
     bytes_read = 0;
     do {
-        /* Ensure that we have space for next character or '\0'. */
+        /*
+         * What: Checks capacity before storing the next byte.
+         * Why: The buffer also needs a terminating NUL.
+         */
         if (bytes_read + 1 > size) {
             size += buffer_size_increment;
             new_buffer = realloc(buffer, size);
             if (new_buffer == NULL) {
-                /* Out of memory. realloc() is documented to set errno to
-                 * ENOMEM on failure, but this compat getline() never touches
-                 * the FILE*, so ferror() can't see this failure; set errno
-                 * explicitly so callers checking it (see remote.c) have a
-                 * reliable signal regardless of realloc()'s own behavior. */
+                /*
+                 * What: Preserves the allocation and reports ENOMEM.
+                 * Why: No FILE operation marks allocation failure.
+                 */
                 *lineptr = buffer;
                 *n = size - buffer_size_increment;
                 errno = ENOMEM;
@@ -1057,7 +1059,6 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
     *lineptr = buffer;
     *n = size;
 
-    /* We return -1 on EOF for compatibility with GNU getline(). */
     return bytes_read == 0 ? -1 : (ssize_t) bytes_read;
 }
 #endif
@@ -1085,6 +1086,10 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
    ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
+ */
+/*
+ * What: Checks socket type and listening state.
+ * Why: Callers need a reusable descriptor probe.
  */
 static int sd_is_socket_internal(int fd, int type, int listening) {
         struct stat st_fd;
@@ -1137,8 +1142,10 @@ union sockaddr_union {
         struct sockaddr_storage storage;
 };
 
-/* Like sd_is_socket_internal(), but also checks the socket's address
- * family against @p family (0 to skip that check). */
+/*
+ * What: Checks a socket type, family and listen state.
+ * Why: Family zero intentionally accepts any address.
+ */
 int not_sd_is_socket(int fd, int family, int type, int listening) {
         int r;
 
@@ -1163,21 +1170,4 @@ int not_sd_is_socket(int fd, int family, int type, int listening) {
         }
 
         return 1;
-}
-
-/* Build the ".dwo" split-debug filename that goes with @p temp_o (a
- * ".o" path), by appending "wo" onto it. Caller owns the returned
- * buffer. */
-char *dcc_make_dwo_fname(const char *temp_o)
-{
-    char *out;
-
-    out = malloc(strlen(temp_o) + 2 + 1);
-    if (!out)
-        return NULL;
-    strcpy(out, temp_o);
-    out[strlen(temp_o) - 1] = '\0'; /*kill the 'o' */
-    strcat(out, "dwo");
-
-    return out;
 }

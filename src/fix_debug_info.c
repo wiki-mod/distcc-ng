@@ -19,10 +19,6 @@
 
 /* Author: Fergus Henderson */
 
-/*
- * fix_debug_info.cc:
- * Performs search-and-replace in the debug info section of an ELF file.
- */
 
 #include <config.h>
 
@@ -49,19 +45,12 @@
 #include "trace.h"
 #include "fix_debug_info.h"
 
-/*
- * Search in a memory buffer (starting at @p base and of size @p size)
- * for a string (@p search), and replace @p search with @p replace
- * in all null-terminated strings that contain @p search.
- *
- * What: Called by update_section_libelf() after any decompression, so
- * this function itself never needs to know about ELF compression.
- * Why: The same-length constraint (assert(replace_len == search_len))
- * keeps every byte offset and relocation into this section valid; only
- * the recompressed size (if any) can change.
- * From: Issue #398
- */
 #ifdef HAVE_LIBELF
+/*
+ * What: Replaces an exact byte sequence in a buffer.
+ * Why: Equal string lengths preserve relocation offsets.
+ * From: #398, #527
+ */
 static int replace_string(void *base, size_t size,
                            const char *search, const char *replace) {
   char *start = (char *) base;
@@ -85,11 +74,9 @@ static int replace_string(void *base, size_t size,
 }
 
 /*
- * What: Finds a section by name via libelf's own section-header-string-
- * table lookup.
- * Why: gelf_* is class-independent, so one code path serves ELF32 and
- * ELF64.
- * From: Issue #398
+ * What: Finds a section through its ELF string-table name.
+ * Why: GElf handles both ELF32 and ELF64 layouts.
+ * From: #398, #526
  */
 static Elf_Scn *find_section_libelf(Elf *elf, const char *name) {
   size_t shstrndx;
@@ -112,23 +99,11 @@ static Elf_Scn *find_section_libelf(Elf *elf, const char *name) {
   return NULL;
 }
 
-/* Rule-86 note: this libelf section rewrite is the shared ELF/DWARF
- * embedded-path rewrite capability AGENTS.md rule 86 ties to issue #305's
- * split DWARF; it is deliberately not extended to ".dwo" files (see #305/#527).
- */
+
 /*
- * What: Replaces @p search with @p replace in one named section via
- * libelf, decompressing/recompressing around the edit if the section is
- * SHF_COMPRESSED or legacy GNU-compressed (".zdebug_*"). Returns the
- * replacement count (0 is not an error), or -1 if a section was left
- * mid-decompressed by a failed recompress.
- * Why: elf_compress()/elf_compress_gnu() invalidate any previously-fetched
- * Shdr/Elf_Data for this section (documented in libelf.h's own comment above
- * their declarations), so both are re-fetched after each compress/decompress
- * call rather than reused across it; a failed recompress must not be
- * papered over by writing the file anyway, since that would ship a
- * section stuck decompressed while its header still claims SHF_COMPRESSED.
- * From: Issue #398
+ * What: Rewrites one debug section with libelf.
+ * Why: Compression invalidates its header and data views.
+ * From: #398, #526, #527
  */
 static int update_section_libelf(Elf *elf, const char *path,
                                   const char *section_name,
@@ -150,9 +125,11 @@ static int update_section_libelf(Elf *elf, const char *path,
     return 0;
   }
 
-  /* what: a ".zdebug_*" section is GNU-compressed but has no SHF_COMPRESSED.
-   * why: it is (de)compressed by elf_compress_gnu(), keyed off the name here.
-   * from: #398 */
+  /*
+   * What: Selects GNU or standard ELF section compression.
+   * Why: The GNU z-prefix is used without SHF_COMPRESSED.
+   * From: #398, #526
+   */
   gnu_compressed = strncmp(section_name, ".zdebug", 7) == 0;
   shf_compressed = !gnu_compressed && (shdr.sh_flags & SHF_COMPRESSED) != 0;
 
@@ -188,9 +165,11 @@ static int update_section_libelf(Elf *elf, const char *path,
   }
 
   if (gnu_compressed) {
-    /* what: recompress GNU-style; ".zdebug_*" name is kept, so no rename.
-     * why: a failed recompress returns -1 so the caller aborts the write.
-     * from: #398 */
+    /*
+     * What: Restores GNU compression under the same name.
+     * Why: Recompression failure must prevent any write.
+     * From: #398, #526
+     */
     int rc = elf_compress_gnu(scn, 1, 0);
     if (rc == 0) {
       rc = elf_compress_gnu(scn, 1, ELF_CHF_FORCE);
@@ -203,9 +182,11 @@ static int update_section_libelf(Elf *elf, const char *path,
   } else if (shf_compressed) {
     int rc = elf_compress(scn, ELFCOMPRESS_ZLIB, 0);
     if (rc == 0) {
-      /* Per libelf.h: a same-length edit can make the recompressed size
-       * not shrink versus the header overhead; force it anyway so the
-       * section keeps the SHF_COMPRESSED shape it had before this edit. */
+      /*
+       * What: Forces the original ELF compression format.
+       * Why: Fixed-size edits need not compress to fewer bytes.
+       * From: #398, #526
+       */
       rc = elf_compress(scn, ELFCOMPRESS_ZLIB, ELF_CHF_FORCE);
     }
     if (rc < 0) {
@@ -219,27 +200,27 @@ static int update_section_libelf(Elf *elf, const char *path,
 }
 
 /*
- * What: Rewrites the debug sections of the ELF file at @p path via libelf.
- * Why: A single elf_update(ELF_C_WRITE) call lets libelf recompute the
- * whole section-header/offset layout itself, needed because a
- * recompressed section's size can differ from its original compressed
- * size even though the decompressed content is always the same length
- * as before the edit (see replace_string()'s same-length constraint).
- * Returns 0 on success or a non-fatal skip (an already-existing
- * elf_version(EV_CURRENT) call must precede any libelf use in this
- * process; done lazily here since this function may never be called).
- * Returns 1 if elf_update() itself failed, failing the compile rather
- * than trusting an uncertain on-disk state after an attempted write-back.
- * From: Issue #398
+ * What: Rewrites and commits the ELF debug sections.
+ * Why: One libelf write computes new section offsets.
+ * From: #398, #526, #671
  */
 static int update_debug_info_libelf(const char *path, const char *search,
                                      const char *replace) {
   static const char *const debug_sections[] = {
     ".debug_info", ".debug_str", ".debug_line_str",
-    /* what: GNU-compressed variants of the three above (".zdebug_*").
-     * why: -Wa,--compress-debug-sections=zlib-gnu renames them with a "z".
-     * from: #398 */
-    ".zdebug_info", ".zdebug_str", ".zdebug_line_str"
+    /*
+     * What: Includes GNU-compressed DWARF section names.
+     * Why: Legacy compression signals itself by the z-prefix.
+     * From: #398, #526
+     */
+    ".zdebug_info", ".zdebug_str", ".zdebug_line_str",
+    /*
+     * What: Includes split-unit string and debug sections.
+     * Why: A DWO can repeat the server path from its object.
+     * From: #398, #527
+     */
+    ".debug_info.dwo", ".debug_str.dwo", ".debug_line_str.dwo",
+    ".zdebug_info.dwo", ".zdebug_str.dwo", ".zdebug_line_str.dwo"
   };
   size_t i;
   int fd;
@@ -278,9 +259,11 @@ static int update_debug_info_libelf(const char *path, const char *search,
     int count = update_section_libelf(elf, path, debug_sections[i],
                                        search, replace);
     if (count < 0) {
-      /* Nothing has been written to disk yet -- elf_update() below is
-       * the only call that commits anything, so skipping it here leaves
-       * the original file completely untouched, not half-edited. */
+      /*
+       * What: Discards buffered section edits on failure.
+       * Why: Skipping elf_update leaves the disk file intact.
+       * From: #398, #526
+       */
       rs_log_warning("aborting debug-info rewrite of '%s' without writing,"
                      " to avoid leaving it half-edited", path);
       elf_end(elf);
@@ -303,37 +286,30 @@ static int update_debug_info_libelf(const char *path, const char *search,
   close(fd);
   return 0;
 }
-#endif /* HAVE_LIBELF */
+#endif
 
 /*
- * Edit the ELF file residing at @p path, changing all occurrences of
- * the path @p server_path to @p client_path in the debugging info.
- *
- * We're a bit sloppy about that; rather than properly parsing
- * the DWARF debug info, finding the DW_AT_comp_dir (compilation working
- * directory) field and the DW_AT_name (source file name) field,
- * we just do a search-and-replace in the ".debug_info" and ".debug_str"
- * sections.  But this is good enough.
- *
- * Returns 0 on success (whether or not the ".debug_info" and ".debug_str"
- * sections were found or updated).
- * Returns 1 on serious error that should cause distcc to fail.
+ * What: Maps an ELF server path to the client path.
+ * Why: Padded replacements preserve debug string offsets.
+ * From: #398, #527, #671
  */
 int dcc_fix_debug_info(const char *path, const char *client_path,
                               const char *server_path)
 {
 #ifndef HAVE_LIBELF
-  /* configure requires libelf wherever <elf.h> exists, so this branch is
-   * only built on platforms without ELF objects. */
+  /*
+   * What: Leaves non-ELF platforms without a rewrite.
+   * Why: ELF builds require libelf during configuration.
+   * From: #671
+   */
   rs_trace("no libelf, so can't change %s to %s in debug info for %s",
            server_path, client_path, path);
   return 0;
 #else
   /*
-   * We can only safely replace a string with another of exactly
-   * the same length.  (Replacing a string with a shorter string
-   * results in errors from gdb.)
-   * So we append trailing slashes on the client side path.
+   * What: Allocates room for an offset-preserving path.
+   * Why: Changing string widths invalidates debug offsets.
+   * From: #398, #527
    */
   size_t client_path_len = strlen(client_path);
   size_t server_path_len = strlen(server_path);
@@ -359,6 +335,11 @@ int dcc_fix_debug_info(const char *path, const char *client_path,
 #ifdef TEST
 const char *rs_program_name;
 
+/*
+ * What: Runs the standalone ELF rewrite harness.
+ * Why: Fixtures need the same rewrite as the daemon.
+ * From: #398, #526
+ */
 int main(int argc, char **argv) {
   rs_program_name = argv[0];
   rs_add_logger(rs_logger_file, RS_LOG_DEBUG, NULL, STDERR_FILENO);

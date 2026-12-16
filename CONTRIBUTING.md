@@ -119,27 +119,21 @@ know where to look. At minimum, each pull request should cover:
 
 ### Changelog expectations
 
-`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/)
-format, but you don't hand-edit its release sections yourself — it's
-maintained fully automatically by a three-step chain (this replaced an
-earlier git-cliff-based approach, see #122):
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/).
+Add contributor entries under `[Unreleased]`; do not edit dated release
+sections as part of the release process.
 
-1. **`release-drafter`** (`.github/release-drafter.yml`,
-   `.github/workflows/release-drafter.yml`) auto-maintains a draft GitHub
-   Release (visible in the Releases tab), refreshed on every push to
-   `current_dev`, zero manual trigger. PRs are categorized
-   (`Security`/`Fixed`/`Added`/`Documentation`) by a label auto-assigned
-   from the PR title via its `autolabeler`. Entries use `#N | title`.
-2. A maintainer publishes that release as part of the existing manual
-   release-cut process (`doc/combined-test-and-release_checklist.md`) — unchanged.
-3. On that `release: released` event,
-   `.github/workflows/changelog-update-on-release.yml` runs
-   [`stefanzweifel/changelog-updater-action`](https://github.com/marketplace/actions/changelog-updater)
-   to insert the release's notes as a new dated section into
-   `CHANGELOG.md`, then
-   [`stefanzweifel/git-auto-commit-action`](https://github.com/stefanzweifel/git-auto-commit-action)
-   commits it to `current_dev` (tags are cut from `current_dev`'s tip, so
-   that's always where the update belongs).
+1. Release Drafter refreshes the rolling GitHub Release draft on pushes
+   to `current_dev`. It categorizes PRs by label as Security, Fixed,
+   Added, or Documentation. Entries use `#N | title`.
+2. A maintainer approves the release tag. The package-release workflow
+   publishes the existing draft and the release assets when the tag is
+   pushed. See the [canonical release sequence](doc/combined-test-and-release_checklist.md#canonical-release-sequence).
+3. On `release: published`,
+   `.github/workflows/changelog-update-on-release.yml` moves the tagged
+   `[Unreleased]` content into a dated section and commits the update to
+   `current_dev`. It does not insert the GitHub Release draft body into
+   `CHANGELOG.md`.
 
 What you as a contributor still need to do: the `changelog-check` CI job
 currently requires every PR to either touch `CHANGELOG.md` directly (an

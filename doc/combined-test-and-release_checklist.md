@@ -9,7 +9,7 @@ It defines:
 6. How the complete checklist is periodically recertified against the actual `current_dev` code and repository state.
 This document is the single canonical definition for release versioning, release branch and tag mechanics, development verification, release readiness, publication verification, and promotion requirements. Stated 2026-09-10: the filesystem jail explored in Issue #289 has not yet been implemented. A separate verification checklist for it is available at `doc/fs-jail-security-checklist.md`.
 ## Authority and AGENTS.md
-`AGENTS.md` Rule 0 applies at all times. Compliance with this checklist MUST NOT be interpreted as compliance with only the rules referenced by an individual check. Every affected file, artifact, generated output, behavior, test environment, workflow, package, and the complete change MUST still satisfy every applicable rule in `AGENTS.md`. Passing one checklist item, one checklist section, or this checklist as a whole MUST NOT be used to bypass, weaken, replace, or omit any independently applicable `AGENTS.md` requirement. The authoritative `AGENTS.md` is the complete copy from `current_dev`. It MUST be read as required by `AGENTS.md` Rules 83 and 84 before work governed by it is performed. Verification evidence MUST satisfy the current `AGENTS.md` evidence requirements. In particular, evidence cited as actual verification MUST run in `ghcr.io/wiki-mod/distcc-ng-buildtools` or in the repository's actual CI when required by `AGENTS.md` Rule 87. A host-local, WSL2, ad hoc, or substitute environment MAY be used for non-authoritative development iteration where permitted, but MUST NOT be represented as qualifying verification evidence when Rule 87 applies.
+[AG-LAW-001] applies at all times. Compliance with this checklist MUST NOT be interpreted as compliance with only the rules referenced by an individual check. Every affected file, artifact, generated output, behavior, test environment, workflow, package, and the complete change MUST still satisfy every applicable rule in `AGENTS.md`. Passing one checklist item, one checklist section, or this checklist as a whole MUST NOT be used to bypass, weaken, replace, or omit any independently applicable `AGENTS.md` requirement. The authoritative `AGENTS.md` is the complete copy from `current_dev`. It MUST be read as required by [AG-LAW-005] before work governed by it is performed. Verification evidence MUST satisfy the current `AGENTS.md` evidence requirements. In particular, evidence cited as actual verification MUST run in `ghcr.io/wiki-mod/distcc-ng-buildtools` or in the repository's actual CI when required by [AG-VAL-003]. A host-local, WSL2, ad hoc, or substitute environment MAY be used for non-authoritative development iteration where permitted, but MUST NOT be represented as qualifying verification evidence when [AG-VAL-003] applies.
 ## Normative language
 The key words `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHALL NOT`, `SHOULD`, `SHOULD NOT`, `RECOMMENDED`, `MAY`, and `OPTIONAL` are to be interpreted as described by RFC 2119. The normative strength of an existing requirement MUST NOT be weakened when this document is edited. A wording cleanup, restructuring, ID assignment, or removal of narrative text MUST preserve the original requirement, condition, exception, expected result, failure condition, evidence requirement, and reference.
 ## Stable IDs
@@ -97,7 +97,7 @@ It MUST only be updated through an explicit maintainer-approved promotion.
 ### **POL-REF-04** `release/X.Y.Z-NG`
 **Meaning:** `release/X.Y.Z-NG` is the release candidate branch for one release.
 **Requirement:** It MUST originate from `current_dev`.
-The cut MUST use the normal throwaway promotion flow. `current_dev` itself MUST NOT be used directly as the release PR head or base. The release branch MUST NOT become a development branch. The version stamp in `POL-RELEASE-02` is release metadata, not a release-only fix. A problem discovered during release verification MUST be fixed through the normal `current_dev` development flow rather than by adding a release-only fix, as required by `AGENTS.md` Rule 70. Once the fix has reached `current_dev`, the release branch MUST be re-cut fresh from `current_dev`'s updated tip per Rule 70, rather than developed further on the already-cut branch. The existing release branch MUST NOT be force-pushed or deleted. How a required re-cut is reconciled with that constraint for a specific release is an explicit maintainer decision under Rule 70 and MUST NOT be pre-canonicalized here as a fixed mechanism.
+The cut MUST use the normal throwaway promotion flow. `current_dev` itself MUST NOT be used directly as the release PR head or base. The release branch MUST NOT become a development branch. The version stamp in `POL-RELEASE-02` is release metadata, not a release-only fix. A problem discovered during release verification MUST be fixed through the normal `current_dev` development flow rather than by adding a release-only fix, as required by [AG-REL-004]. Once the fix has reached `current_dev`, the release branch MUST be re-cut fresh from `current_dev`'s updated tip per [AG-REL-004], rather than developed further on the already-cut branch. The existing release branch MUST NOT be force-pushed or deleted. How a required re-cut is reconciled with that constraint for a specific release is an explicit maintainer decision under [AG-REL-004] and MUST NOT be pre-canonicalized here as a fixed mechanism.
 **Verification:** See `REL-PRECUT-07`, `REL-PRECUT-08`, and `REL-PRECUT-10`.
 ### **POL-REF-05** `vX.Y.Z-NG` release tag
 **Meaning:** `vX.Y.Z-NG` is the actual immutable release marker.
@@ -148,7 +148,7 @@ Canonical invocation:
       --base master \
       --head release/X.Y.Z-NG \
       --draft \
-      --title "chore(release): prepare X.Y.Z-NG" \
+      --title "chore: prepare X.Y.Z-NG" \
       --body-file .github/PULL_REQUEST_TEMPLATE/create_and_publish_release.md
 ### **POL-RELEASE-04** Initialize the release PR evidence identity
 **Requirement:** Before any release evidence is treated as current, the release PR MUST contain at least:
@@ -194,7 +194,7 @@ Promotion MUST NOT be automatic. The release-specific approval MUST be explicit.
 **Known lifecycle constraint:** The dated changelog commit from `POL-RELEASE-08` lands on `current_dev` after the release tag is created.
 The release PR head remains the release branch that represents the release candidate and cannot receive a release-only corrective commit. Therefore, merging only the frozen release candidate state can omit the later changelog-finalization commit from `master`.
 **Requirement:** The actual release promotion MUST explicitly account for the post-tag changelog commit as required by `REL-PROMO-04`.
-This MUST NOT be routed around by convention each release. It requires the maintainer's own explicit, justified exception for how that specific release resolves it, applying Rule 70's own "release branch is frozen, patch `current_dev` instead" principle. The resolution MUST be explicitly recorded and MUST satisfy the current `AGENTS.md` release-branch and promotion rules. PR #461 and PR #463 are real precedents showing one historical resolution path. They MUST NOT be treated as an automatic template or standing authorization for later releases.
+This MUST NOT be routed around by convention each release. It requires the maintainer's own explicit, justified exception for how that specific release resolves it, applying [AG-REL-004]'s own "release branch is frozen, patch `current_dev` instead" principle. The resolution MUST be explicitly recorded and MUST satisfy the current `AGENTS.md` release-branch and promotion rules. PR #461 and PR #463 are real precedents showing one historical resolution path. They MUST NOT be treated as an automatic template or standing authorization for later releases.
 ## Release guardrails
 ### **POL-GUARD-01** Existing release tag
 **Requirement:** This fail-closed guardrail is defined by `POL-RELEASE-06` (the `scripts/check-release-version.sh` check that refuses tagging when `vX.Y.Z-NG` already exists) and MUST NOT be maintained as an independent definition here.
@@ -258,7 +258,7 @@ Relevant examples include CodeQL `cpp/world-writable-file-creation` fixes, tempo
 **Procedure:** Run the permission test on a real Unix-permission filesystem.
 **Pass criteria:** File modes and access behavior are enforced by the filesystem.
 **Invalid evidence:** Windows-hosted WSL2 `/mnt/c/...` through 9p or DrvFs, because that environment can ignore the mode and umask behavior being tested.
-A native WSL ext4 filesystem can exercise the filesystem semantic itself, but MUST NOT be cited as qualifying verification evidence when `AGENTS.md` Rule 87 requires the buildtools container or actual CI.
+A native WSL ext4 filesystem can exercise the filesystem semantic itself, but MUST NOT be cited as qualifying verification evidence when [AG-VAL-003] requires the buildtools container or actual CI.
 ### **VER-PERM-02** Real second-user access test
 **Applies when:** A touched file's permissions or cross-user accessibility can change.
 **Requirement:** A second, genuinely different Linux user MUST attempt the relevant read and write operations.
@@ -849,16 +849,16 @@ The release checks below are additional release gates. They do not replace any a
 **Requirement:** No unresolved release blocker may remain open.
 **Pass criteria:** Every blocker is resolved or the release is not ready.
 ### **REL-GOV-03** Final AGENTS.md self-check
-**Requirement:** A final `AGENTS.md` self-check required by Rule 78(c) MUST be performed.
+**Requirement:** A final `AGENTS.md` self-check required by [AG-WF-017] MUST be performed.
 At minimum it MUST include:
-* tracking metadata under Rule 3;
-* PR scope under Rule 58;
-* comment style under Rules 38 through 42;
-* real validation evidence under Rules 31 through 37;
-* support-upstream handling under Rule 57.
+* tracking metadata under [AG-GH-002];
+* PR scope under [AG-WF-014];
+* comment style under [AG-CODE-001], [AG-CODE-002], and [AG-CODE-003];
+* real validation evidence under [AG-INT-003] and [AG-VAL-003] through [AG-VAL-006];
+* support-upstream handling under [AG-UP-001].
 **Invalid evidence:** Assuming the release complies because its task-specific checks passed.
 ### **REL-GOV-04** Independent release PR review
-**Requirement:** An independent review of the finished release PR required by Rule 78(a) MUST be performed.
+**Requirement:** An independent review of the finished release PR required by [AG-WF-017] MUST be performed.
 It MUST be distinct from `REL-GOV-03`.
 ## Before cutting `release/X.Y.Z-NG`
 ### **REL-PRECUT-01** Changelog coverage of PR history
@@ -888,7 +888,7 @@ Alternatively, shipping despite such an issue requires an explicit, dated, docum
 **Procedure:** Read the real diff, for example:
 `git diff <last-tag>..HEAD -- support-upstream/`
 **Invalid evidence:** CI green alone.
-**Reference:** `AGENTS.md` Rule 58.
+**Reference:** [AG-WF-014].
 ### **REL-PRECUT-06** Default-branch release-event workflow parity
 **Requirement:** `master`'s copy of every workflow whose `release:` event is required for publication or post-publication automation MUST match the required `current_dev` behavior before tagging.
 This includes `changelog-update-on-release.yml` and any workflow behavior that `package-release.yml` relies on for release publication identity or related release-event processing.
@@ -898,9 +898,9 @@ Issue #460 and PR #467 established that a stale `master` copy can silently preve
 1. Diff the relevant workflow files between `master` and `current_dev`.
 2. If they differ, either promote the required workflow change to `master` before tagging or use the workflow's explicit dispatch recovery path for this release.
 3. A recovery dispatch for the changelog workflow MUST target `current_dev` explicitly.
-Example:
-`gh workflow run changelog-update-on-release.yml --repo wiki-mod/distcc-ng --ref current_dev -f tag_name=... -f release_notes=...`
-An unqualified `gh workflow run` uses the workflow definition selected from the default branch unless another ref is explicitly supplied.
+Example (replace `vX.Y.Z-NG` with the published tag):
+`gh workflow run changelog-update-on-release.yml --repo wiki-mod/distcc-ng --ref current_dev -f tag_name=vX.Y.Z-NG`
+An unqualified `gh workflow run` uses the workflow definition selected from the default branch unless another ref is explicitly supplied. A manual recovery run does not satisfy `REL-CI-04`.
 **Invalid evidence:** The current state of the branch diff at some historical date. Whether the diff passes today is transient and is not part of this check's definition.
 **References:** Issue #460, PR #467.
 ### **REL-PRECUT-07** No release-only fixes
@@ -1048,7 +1048,7 @@ A change belonging to an already shipped release MUST NOT remain stranded under 
 ### **REL-PROMO-01** Fresh maintainer approval
 **Requirement:** The promotion MUST have explicit fresh maintainer approval for this specific promotion.
 Approval from an earlier promotion or another PR MUST NOT be reused.
-**References:** `AGENTS.md` Rule 21 and the current replacement status of Rule 52.
+**References:** [AG-WF-007].
 ### **REL-PROMO-02** Read actual promotion commit range
 **Requirement:** `git log master..current_dev` MUST actually be read before promotion.
 **Pass criteria:** The promotion contains no unrelated or unreviewed work that was assumed away because it had already been discussed elsewhere.
@@ -1107,7 +1107,7 @@ Each item MUST be classified as one of:
 * [ ] Result recorded.
 ### **RECERT-02** Authority and governance
 * [ ] Current `AGENTS.md` read in full from the recorded `current_dev` SHA.
-* [ ] Rule 0 relationship remains correct.
+* [ ] [AG-LAW-001] relationship remains correct.
 * [ ] Current verification-evidence environment rules remain correctly represented.
 * [ ] Current release governance rules remain correctly represented.
 * [ ] No checklist wording conflicts with a newer `AGENTS.md` rule.
