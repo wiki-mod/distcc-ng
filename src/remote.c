@@ -22,7 +22,8 @@
  */
 
 /*
- * Send a compilation request to a remote server.
+ * What: Implements client requests to remote compilers.
+ * Why: Transport and subprocess status are handled here.
  */
 
 
@@ -37,6 +38,7 @@
 
 #include <sys/types.h>
 #include <sys/time.h>
+#include <sys/param.h>
 
 #include "distcc.h"
 #include "trace.h"
@@ -49,27 +51,27 @@
 #include "lock.h"
 #include "compile.h"
 #include "bulk.h"
+#include "snprintf.h"
+#include "split_dwarf.h"
 #ifdef HAVE_GSSAPI
 #include "auth.h"
 
-/* Global security context in case confidentiality/integrity */
-/* type services are needed in the future. */
+/*
+ * What: Retain the client GSSAPI context.
+ * Why: Authentication and teardown share its handle.
+ */
 extern gss_ctx_id_t distcc_ctx_handle;
 #endif
 
 /*
- * TODO: If cpp finishes early and fails then perhaps break out of
- * trying to connect.
- *
- * TODO: If we abort, perhaps kill the SSH child rather than closing
- * the socket.  Closing while a lot of stuff has been written through
- * might make us block until the other side reads all the data.
+ * What: Track network and SSH child lifecycle separately.
+ * Why: Failed CPP may leave a connection or child active.
  */
 
-/**
- * Open a connection using either a TCP socket or SSH.  Return input
- * and output file descriptors (which may or may not be different.)
- **/
+/*
+ * What: Open the selected TCP or SSH connection.
+ * Why: SSH may provide different read and write pipes.
+ */
 static int dcc_remote_connect(struct dcc_hostdef *host,
                               int *to_net_fd,
                               int *from_net_fd,
@@ -98,15 +100,9 @@ static int dcc_remote_connect(struct dcc_hostdef *host,
 }
 
 
-/**
- * Wait for the background preprocessor to finish, if one was started.
- *
- * @param cpp_pid pid of the preprocessor, or 0 if none was started
- * @param status on return, the preprocessor's wait status
- * @param input_fname source file name, used only for logging
- *
- * @return 0 on success (including "no preprocessor was running"); nonzero
- * only if collecting the child itself failed.
+/*
+ * What: Collect the local preprocessor status.
+ * Why: Compiler failure differs from a transport failure.
  */
 static int dcc_wait_for_cpp(pid_t cpp_pid,
                             int *status,
@@ -116,16 +112,14 @@ static int dcc_wait_for_cpp(pid_t cpp_pid,
 
     if (cpp_pid) {
         dcc_note_state(DCC_PHASE_CPP, NULL, NULL, DCC_LOCAL);
-        /* Wait for cpp to finish (if not already done), check the
-         * result, then send the .i file */
 
         if ((ret = dcc_collect_child("cpp", cpp_pid, status, timeout_null_fd)))
             return ret;
 
-        /* Although cpp failed, there is no need to try running the command
-         * locally, because we'd presumably get the same result.  Therefore
-         * critique the command and log a message and return an indication
-         * that compilation is complete. */
+        /*
+         * What: Report the preprocessor's exit status.
+         * Why: Retrying the same failed local CPP does not help.
+         */
         if (dcc_critique_status(*status, "cpp", input_fname, dcc_hostdef_local, 0))
             return 0;
     }
@@ -133,42 +127,114 @@ static int dcc_wait_for_cpp(pid_t cpp_pid,
 }
 
 
-/* Send a request across to the already-open server.
- *
- * CPP_PID is the PID of the preprocessor running in the background.
- * We wait for it to complete before reading its output.
+#ifdef HAVE_FSTATAT
+/*
+ * What: Adds a Clang debug directory when none was given.
+ * Why: A client-side CPP request carries no CWD token.
+ * From: #398, #527
+ */
+static int dcc_split_clang_cwd_arg(const char *compiler, const char *cwd,
+                                  char **flag)
+{
+    char *path = NULL;
+    int is_clang;
+
+    if (compiler[0] == '/') {
+        is_clang = dcc_probe_is_clang(compiler);
+    } else {
+        if (strchr(compiler, '/')) {
+            if (checked_asprintf(&path, "%s/%s", cwd, compiler) < 0)
+                return EXIT_OUT_OF_MEMORY;
+        } else if (dcc_which(compiler, &path) < 0) {
+            return 0;
+        }
+        is_clang = dcc_probe_is_clang(path);
+        free(path);
+    }
+
+    if (is_clang == 1 &&
+        checked_asprintf(flag, "-fdebug-compilation-dir=%s", cwd) < 0)
+        return EXIT_OUT_OF_MEMORY;
+    return 0;
+}
+#endif
+
+/*
+ * What: Send the compile command over an open connection.
+ * Why: Only server-side CPP carries a separate CWD token.
  */
 static int
 dcc_send_header(int net_fd,
                 char **argv,
-                struct dcc_hostdef *host)
+                struct dcc_hostdef *host,
+                const char *output,
+                const struct dcc_debug_options *debug)
 {
+    char **split_argv = NULL;
     int ret;
+
+    if (host->protover == DCC_VER_4000) {
+        int use_absolute = output[0] != '/' &&
+            debug->split_mode != DCC_SPLIT_DWARF_NONE;
+        int needs_comp_dir = debug->has_debug_flags &&
+                             !debug->has_compilation_dir;
+        char cwd[MAXPATHLEN + 1], *absolute = NULL, *cwd_arg = NULL;
+
+        if (use_absolute || needs_comp_dir) {
+            if (!getcwd(cwd, sizeof(cwd))) {
+                rs_log_error("failed to obtain client working directory: %s",
+                             strerror(errno));
+                return EXIT_IO_ERROR;
+            }
+#ifdef HAVE_FSTATAT
+            if (needs_comp_dir &&
+                (ret = dcc_split_clang_cwd_arg(argv[0], cwd, &cwd_arg)))
+                return ret;
+#endif
+            if (use_absolute || cwd_arg) {
+                ret = dcc_copy_argv(argv, &split_argv, cwd_arg ? 1 : 0);
+                if (!ret && cwd_arg)
+                    dcc_argv_append(split_argv, cwd_arg);
+                else
+                    free(cwd_arg);
+                if (ret)
+                    goto done;
+            }
+            if (use_absolute) {
+                /* What: Send the absolute split-debug output path.
+                 * Why: Protocol 4000 has no client CWD token.
+                 * From: #398, #527 */
+                if (checked_asprintf(&absolute, "%s/%s", cwd, output) < 0) {
+                    ret = EXIT_OUT_OF_MEMORY;
+                    goto done;
+                }
+                ret = dcc_set_output(split_argv, absolute);
+                free(absolute);
+                if (ret)
+                    goto done;
+            }
+        }
+    }
 
     tcp_cork_sock(net_fd, 1);
 
     if ((ret = dcc_x_req_header(net_fd, host->protover)))
-        return ret;
+        goto done;
     if (host->cpp_where == DCC_CPP_ON_SERVER) {
         if ((ret = dcc_x_cwd(net_fd)))
-            return ret;
+            goto done;
     }
-    if ((ret = dcc_x_argv(net_fd, "ARGC", "ARGV", argv)))
-        return ret;
+    ret = dcc_x_argv(net_fd, "ARGC", "ARGV", split_argv ? split_argv : argv);
 
-    return 0;
+done:
+    if (split_argv)
+        dcc_free_argv(split_argv);
+    return ret;
 }
 
-/**
- * Check if the preprocessed source depends on local file(s)
- *
- * @param cpp_fname preprocessed file to check
- * @param input_fname corresponding source file name
- *
- * @return 0 if no local dependencies found, 1 otherwise
- *
- * For now checks for assembler '.incbin' directive, which could be
- * part of inline assembly
+/*
+ * What: Check preprocessed input for local assembler files.
+ * Why: A remote compiler cannot read client-only inputs.
  */
 static int
 dcc_check_unsupported_directives(const char *cpp_fname, const char *input_fname)
@@ -185,10 +251,10 @@ dcc_check_unsupported_directives(const char *cpp_fname, const char *input_fname)
 	goto out;
     }
 
-    /* Reset before the loop so a stale value left over from an unrelated
-     * earlier syscall in this same process (e.g. EAGAIN from this client's
-     * own non-blocking network I/O) can't be misread below as this read
-     * having failed. */
+    /*
+     * What: Clear errno before reading preprocessed input.
+     * Why: A stale socket error can be mistaken for getline I/O.
+     */
     errno = 0;
     while ((bytes_read = getline(&line, &len, cpp_f)) != -1) {
         if (strstr(line, ".incbin \\\"") || strstr(line, ".incbin \"")) {
@@ -198,21 +264,10 @@ dcc_check_unsupported_directives(const char *cpp_fname, const char *input_fname)
 	}
     }
 
-    /* getline() returns -1 both on a genuine read error and on plain EOF;
-     * ferror() alone reliably tells the two apart for glibc's own
-     * getline(), but not for this project's compat implementation
-     * (util.c's #ifndef HAVE_GETLINE fallback): its out-of-memory path
-     * returns -1 without ever touching the FILE stream (the failure is in
-     * realloc(), not in a stream read), so plain EOF and an allocation
-     * failure look identical to ferror() there. errno is the fallback
-     * signal for that case -- util.c's getline() sets errno=ENOMEM
-     * explicitly on that path, and resetting errno to 0 immediately above
-     * (rather than leaving it unset, as this check used to) means any
-     * nonzero value seen here was set during this specific read, not stale
-     * from something unrelated earlier in the process. Verified against
-     * glibc's real getline() on large (multi-MB, multi-refill) files that
-     * errno stays 0 through a clean EOF, so this disjunct does not
-     * reintroduce the false positive it's meant to avoid. */
+    /*
+     * What: Distinguish read failure from normal EOF.
+     * Why: Some getline implementations set errno, not ferror.
+     */
     if (bytes_read < 0 && (ferror(cpp_f) || errno != 0))
         rs_log_warning("%s: getline failed: %s (%d), file %s", __func__, strerror(errno), errno, cpp_fname);
 out:
@@ -224,49 +279,12 @@ out:
 }
 
 
-/**
- * Pass a compilation across the network.
- *
- * When this function is called, the preprocessor has already been
- * started in the background.  It may have already completed, or it
- * may still be running.  The goal is that preprocessing will overlap
- * with setting up the network connection, which may take some time
- * but little CPU.
- *
- * If this function fails, compilation will be retried on the local
- * machine.
- *
- * @param argv Compiler command to run.
- *
- * @param cpp_fname Filename of preprocessed source.  May not be complete yet,
- * depending on @p cpp_pid.
- *
- * @param files If we are doing preprocessing on the server, the names of
- * all the files needed; otherwise, NULL.
- *
- * @param output_fname File that the object code should be delivered to.
- *
- * @param cpp_pid If nonzero, the pid of the preprocessor.  Must be
- * allowed to complete before we send the input file.
- *
- * @param local_cpu_lock_fd If != -1, file descriptor for the lock file.
- * Should be != -1 iff (host->cpp_where != DCC_CPP_ON_SERVER).
- * If != -1, the lock must be held on entry to this function,
- * and THIS FUNCTION WILL RELEASE THE LOCK.
- *
- * @param host Definition of host to send this job to.
- *
- * @param status on return contains the wait-status of the remote
- * compiler.
- *
- * Returns 0 on success, otherwise error.  Returning nonzero does not
- * necessarily imply the remote compiler itself succeeded, only that
- * there were no communications problems.
- *
- * TODO: consider refactoring this (perhaps as two separate subroutines?)
- * to avoid the need for releasing the lock as a side effect of this call.
+/*
+ * What: Build an object through the remote compiler.
+ * Why: A separate status reports failure of the compiler.
  */
 int dcc_compile_remote(char **argv,
+                       const struct dcc_debug_options *debug,
                        char *input_fname,
                        char *cpp_fname,
                        char **files,
@@ -293,16 +311,12 @@ int dcc_compile_remote(char **argv,
     dcc_note_execution(host, argv);
     dcc_note_state(DCC_PHASE_CONNECT, input_fname, host->hostname, DCC_REMOTE);
 
-    /* For ssh support, we need to allow for separate fds writing to and
-     * reading from the network, because our connection to the ssh client may
-     * be over pipes, which are one-way connections. */
 
     *status = 0;
     if ((ret = dcc_remote_connect(host, &to_net_fd, &from_net_fd, &ssh_pid)))
         goto out;
 
 #ifdef HAVE_GSSAPI
-    /* Perform requested security. */
     if(host->authenticate) {
         rs_log_info("Performing authentication.");
 
@@ -311,8 +325,10 @@ int dcc_compile_remote(char **argv,
             goto out;
         }
 
-        /* Context deleted here as we no longer need it.  However, we have it available */
-        /* in case we want to use confidentiality/integrity type services in the future. */
+        /*
+         * What: Release the authenticated GSSAPI context.
+         * Why: No later request data uses the authentication handle.
+         */
         dcc_gssapi_delete_ctx(&distcc_ctx_handle);
     } else {
         rs_log_info("No authentication requested.");
@@ -322,7 +338,7 @@ int dcc_compile_remote(char **argv,
     dcc_note_state(DCC_PHASE_SEND, NULL, NULL, DCC_REMOTE);
 
     if (host->cpp_where == DCC_CPP_ON_SERVER) {
-        if ((ret = dcc_send_header(to_net_fd, argv, host))) {
+        if ((ret = dcc_send_header(to_net_fd, argv, host, output_fname, debug))) {
           goto out;
         }
 
@@ -331,18 +347,21 @@ int dcc_compile_remote(char **argv,
             goto out;
         }
     } else {
-        /* This waits for cpp and puts its status in *status.  If cpp failed,
-         * then the connection will have been dropped and we need not bother
-         * trying to get any response from the server. */
+        /*
+         * What: Send the header for client-side preprocessing.
+         * Why: The preprocessor's output follows the request header.
+         */
 
-        if ((ret = dcc_send_header(to_net_fd, argv, host)))
+        if ((ret = dcc_send_header(to_net_fd, argv, host, output_fname, debug)))
             goto out;
 
         if ((ret = dcc_wait_for_cpp(cpp_pid, status, input_fname)))
             goto out;
 
-        /* We are done with local preprocessing.  Unlock to allow someone
-         * else to start preprocessing. */
+        /*
+         * What: Release the local CPU slot after preprocessing.
+         * Why: Other clients can use it during the remote compile.
+         */
         if (local_cpu_lock_fd != -1) {
             dcc_unlock(local_cpu_lock_fd);
             local_cpu_lock_fd = -1;
@@ -358,16 +377,17 @@ int dcc_compile_remote(char **argv,
 
     rs_trace("client finished sending request to server");
     tcp_cork_sock(to_net_fd, 0);
-    /* but it might not have been read in by the server yet; there's
-     * 100kB or more of buffers in the two kernels. */
+    /*
+     * What: Uncork the request after writing its final input.
+     * Why: The server may still be reading buffered data.
+     */
 
-    /* OK, now all of the source has at least made it into the
-     * client's TCP transmission queue, sometime soon the server will
-     * start compiling it.  */
     dcc_note_state(DCC_PHASE_COMPILE, NULL, host->hostname, DCC_REMOTE);
 
-    /* If cpp failed, just abandon the connection, without trying to
-     * receive results. */
+    /*
+     * What: Read results after successful request transfer.
+     * Why: A failed preprocessor leaves no remote object.
+     */
     if (ret == 0 && *status == 0) {
         ret = dcc_retrieve_results(from_net_fd, status, output_fname,
                                    deps_fname, server_stderr_fname, host);
@@ -388,11 +408,13 @@ int dcc_compile_remote(char **argv,
   out:
     if (local_cpu_lock_fd != -1) {
         dcc_unlock(local_cpu_lock_fd);
-        local_cpu_lock_fd = -1; /* Not really needed; just for consistency. */
+        local_cpu_lock_fd = -1;
     }
 
-    /* Close socket so that the server can terminate, rather than
-     * making it wait until we've finished our work. */
+    /*
+     * What: Close the request stream before collecting SSH.
+     * Why: The daemon must see EOF before the child can exit.
+     */
     if (to_net_fd != from_net_fd) {
         if (to_net_fd != -1)
             dcc_close(to_net_fd);
@@ -400,19 +422,18 @@ int dcc_compile_remote(char **argv,
     if (from_net_fd != -1)
         dcc_close(from_net_fd);
 
-    /* Collect the SSH child.  Strictly this is unnecessary; it might slow the
-     * client down a little when things could otherwise be proceeding in the
-     * background.  But it helps make sure that we don't assume we succeeded
-     * when something possibly went wrong, and it allows us to account for the
-     * cost of the ssh child. */
+    /*
+     * What: Reap the SSH child after closing its streams.
+     * Why: A worker must not leave an unreaped transport child.
+     */
     if (ssh_pid) {
-        dcc_collect_child("ssh", ssh_pid, &ssh_status, timeout_null_fd); /* ignore failure */
+        dcc_collect_child("ssh", ssh_pid, &ssh_status, timeout_null_fd);
     }
 
-    /* The compilation failed remotely: let's see if that was due to unsupported 
-     * directives in the source. It may be unobvious that we check this after trying
-     * remotely rather than before, but these are very rare, and scanning all the 
-     * preprocessed source has a cost. */
+    /*
+     * What: Check unsupported local directives after a failure.
+     * Why: Most jobs can avoid scanning preprocessed data.
+     */
     if (ret == 0 && *status != 0) {
         if ((ret = dcc_check_unsupported_directives(cpp_fname, input_fname))) {
             *unsupported = 1;

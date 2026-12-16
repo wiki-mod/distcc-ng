@@ -21,61 +21,77 @@
  */
 
 /*
- * What: Public API of the split-DWARF-in-pump-mode module (protocols
- * DCC_VER_6000/6001), which carry a server-produced external ".dwo" back to
- * the client via a DDWO wire slot between DOTO and DOTD.
- * Why: keeps the split-DWARF substance (arg detection, per-job protocol
- * upgrade, DDWO retrieval) in one place; core files only call in, guarded by
- * HAVE_SPLIT_DWARF_PUMP -- when the feature is disabled these become stubs so
- * the client never selects 600x and the server rejects it as unknown.
- * From: Issue #398
+ * What: Declares split debug modes and transfer functions.
+ * Why: DDWO pump protocols can be configured out.
+ * From: #398 #527
  */
 
 #ifndef _DISTCC_SPLIT_DWARF_H
 #define _DISTCC_SPLIT_DWARF_H
 
-/* Per this tree's convention, headers do not include "distcc.h" (which has no
- * include guard); a .c file includes "distcc.h" (for enum dcc_protover) and
- * "hosts.h" (for struct dcc_hostdef) before this header, as rpc.h relies on
- * too. */
-
 /*
- * What: True if @p argv requests an *external* split-DWARF (".dwo") file.
- * Why: only such a job needs the 600x DDWO transport; empirically (GCC 14,
- * Clang 19) "-gsplit-dwarf" and "-gsplit-dwarf=split" enable it while
- * "-gsplit-dwarf=single" and "-gno-split-dwarf" disable it, last flag wins.
- * From: Issue #398
+ * What: Uses shared protocol and host types from callers.
+ * Why: distcc.h has no include guard.
  */
-int dcc_argv_wants_split_dwarf(char **argv);
 
 /*
- * What: True if @p protover is a split-DWARF pump protocol (6000 or 6001),
- * i.e. one whose result header carries a DDWO slot between DOTO and DOTD.
- * From: Issue #398
+ * What: Checks for an enabled split-DWARF Pump protocol.
+ * Why: Only those results insert DDWO before DOTD.
+ * From: #398
  */
 int dcc_protover_is_split_dwarf_pump(enum dcc_protover protover);
 
 /*
- * What: Upgrades a server-side-cpp base protocol to its split-DWARF variant:
- * DCC_VER_3 -> DCC_VER_6000, DCC_VER_5000 -> DCC_VER_6001; any other value
- * (including an already-upgraded 600x) is returned unchanged.
- * Why: called only for a job that stays server-side cpp and wants an external
- * .dwo, so the base is always 3 or 5000 at that point.
- * From: Issue #398
+ * What: Maps a base Pump protocol to its DDWO variant.
+ * Why: Non-Pump protocol values stay unchanged.
+ * From: #398
  */
 enum dcc_protover dcc_split_dwarf_upgrade_protover(enum dcc_protover base);
 
 /*
- * What: Reads the DDWO token that 600x sends between DOTO and DOTD, storing a
- * non-empty payload as the ".dwo" beside @p output_fname; an empty DDWO is
- * skipped (the compiler emitted no .dwo) so DOTD still follows.
- * Why: unlike DCC_VER_4000's DDWO (client-side cpp, nothing follows), a
- * zero-length DDWO here must NOT end result retrieval -- the dependency file
- * (DOTD) is still on the wire. Length format follows @p host's compression
- * (1-int for LZO/6000, 2-int for Zstd/6001), like every other token.
- * From: Issue #398
+ * What: Receives nonempty DDWO beside the client object.
+ * Why: An empty DDWO must still be followed by DOTD.
+ * From: #398 #527
  */
 int dcc_retrieve_dwo(int net_fd, const char *output_fname,
                      struct dcc_hostdef *host);
 
-#endif /* _DISTCC_SPLIT_DWARF_H */
+/*
+ * What: Returns the client DWO path for an object path.
+ * Why: Both endpoints must derive the same DWO name.
+ * From: #398, #527
+ */
+char *dcc_make_dwo_fname(const char *object);
+
+/*
+ * What: Lists the compiler's split-DWARF output modes.
+ * Why: Embedded data has no separate transport payload.
+ * From: #398, #527
+ */
+enum dcc_split_dwarf_mode {
+    DCC_SPLIT_DWARF_NONE,
+    DCC_SPLIT_DWARF_EXTERNAL,
+    DCC_SPLIT_DWARF_EMBEDDED
+};
+
+/*
+ * What: Records effective driver debug options.
+ * Why: Job routing must not rescan option operands.
+ * From: #398 #527
+ */
+struct dcc_debug_options {
+    enum dcc_split_dwarf_mode split_mode;
+    int has_debug_flags;
+    int has_compilation_dir;
+};
+
+/*
+ * What: Returns staged split output and client path names.
+ * Why: DDWO needs a valid reference in the client object.
+ * From: #398, #527
+ */
+int dcc_stage_split_dwarf_output(const char *output, int embedded,
+                               char **object, char **dwo,
+                               char **server_dir, char **client_dir);
+
+#endif

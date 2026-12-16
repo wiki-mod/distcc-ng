@@ -22,54 +22,31 @@
  */
 
 
-                /* "I have a bone to pick, and a few to break." */
 
-/**
- * @file
- *
- * Functions for understanding and manipulating argument vectors.
- *
- * The few options explicitly handled by the client are processed in its
- * main().  At the moment, this is just --help and --version, so this function
- * never has to worry about them.
- *
- * We recognize two basic forms "distcc gcc ..." and "distcc ...", with no
- * explicit compiler name.  This second one is used if you have a Makefile
- * that can't manage two-word values for $CC; eventually it might support
- * putting a link to distcc on your path as 'gcc'.  We call this second one an
- * implicit compiler.
- *
- * We need to distinguish the two by working out whether the first argument
- * "looks like" a compiler name or not.  I think the two cases in which we
- * should assume it's implicit are "distcc -c hello.c" (starts with a hyphen),
- * and "distcc hello.c" (starts with a source filename.)
- *
- * In the case of implicit compilation "distcc --help" will always give you
- * distcc's help, not gcc's, and similarly for --version.  I don't see much
- * that we can do about that.
- *
- * @todo We don't need to run the full argument scanner on the server, only
- * something simple to recognize input and output files.  That would perhaps
- * make the function simpler, and also mean that if argument recognizer bugs
- * are fixed in the future, they only need to be fixed on the client, not on
- * the server.  An even better solution is to have the client tell the server
- * where to put the input and output files.
- *
- * @todo Perhaps make the argument parser driven by a data table.  (Would that
- * actually be clearer?)  Perhaps use regexps to recognize strings.
- *
- * @todo We could also detect options like "-x cpp-output" or "-x
- * assembler-with-cpp", because they should override language detection based
- * on extension.  I haven't seen anyone use them yet though.  In fact, since
- * we don't assemble remotely it is moot for the only reported case, the
- * Darwin C library.  We would also need to update the option when passing it
- * to the server.
- *
- * @todo Perhaps assume that assembly code will not use both #include and
- * .include, and therefore if we preprocess locally we can distribute the
- * compilation?  Assembling is so cheap that it's not necessarily worth
- * distributing.
- **/
+/*
+ * What: Parse and rewrite compiler arguments.
+ * Why: Both sides need the same input and output.
+ */
+
+/*
+ * What: TODO: Evaluate table-driven option parsing.
+ * Why: Option traversal must keep operands opaque.
+ */
+
+/*
+ * What: TODO: Evaluate narrower daemon parsing.
+ * Why: The daemon mainly needs input and output.
+ */
+
+/*
+ * What: TODO: Parse preprocessed language overrides.
+ * Why: A suffix alone can misidentify language.
+ */
+
+/*
+ * What: TODO: Evaluate remote assembly after CPP.
+ * Why: Assembler includes can need missing files.
+ */
 
 
 #include <config.h>
@@ -91,16 +68,27 @@
 #include "exitcode.h"
 #include "snprintf.h"
 #include "client-config.h"
+#include "hosts.h"
+#include "split_dwarf.h"
+#include "compile.h"
 
 
+/*
+ * What: Appends a token and moves the terminator.
+ * Why: Callers reserve the additional token slot.
+ */
 int dcc_argv_append(char **argv, char *toadd)
 {
     int l = dcc_argv_len(argv);
     argv[l] = toadd;
-    argv[l+1] = NULL;           /* just make sure */
+    argv[l+1] = NULL;
     return 0;
 }
 
+/*
+ * What: Logs the input and output basenames.
+ * Why: Long path prefixes obscure job summaries.
+ */
 static void dcc_note_compiled(const char *input_file, const char *output_file)
 {
     const char *input_base, *output_base;
@@ -112,74 +100,11 @@ static void dcc_note_compiled(const char *input_file, const char *output_file)
            "compile from %s to %s", input_base, output_base);
 }
 
-/**
- * Detect -march=native / -mtune=native / -mcpu=native anywhere in @p argv
- * and, if present, ask the LOCAL compiler what concrete flags "native"
- * expands to on this machine, so we can ship the concrete (resolved) flags
- * instead of the literal word "native".
- *
- * "native" only means something on the machine that actually runs the
- * compiler backend. Shipping the literal flag to a distcc build server
- * would silently ask *that* machine's compiler to optimize for its own,
- * potentially different, CPU -- exactly the class of miscompilation this
- * function exists to prevent. Resolving it here, on the client, before the
- * job is ever sent out keeps the meaning of "native" pinned to the machine
- * the developer actually meant.
- *
- * The resolution trick: run "<compiler> -v -E -x c <native-flags> -" with
- * stdin closed (so it preprocesses an empty file) and stderr captured.
- * In verbose mode both gcc and clang print the exact invocation of their
- * backend (cc1/cc1plus for gcc, "-cc1" for clang) on a line containing
- * " - " (the input placeholder) followed by that backend's fully expanded
- * argument list -- which is where the concrete -march=/-mtune=/-mcpu=
- * (gcc) or -target-cpu/-target-feature (clang) flags actually live.
- *
- * Which filter applies (clang's vs gcc's) is decided by whether the backend
- * token found on that line is the dash-prefixed "-cc1" (clang) or a bare
- * "cc1"/"cc1plus" (gcc) -- i.e. by what the invoked compiler actually turned
- * out to be, not by guessing by its argv[0]/basename. A dispatcher like
- * macOS's "cc" can invoke either backend under a name that says nothing
- * about which; this is what's actually running underneath it.
- *
- * clang's driver does not accept raw cc1-level flags on its own
- * command line, so each flag we forward for clang must be wrapped in
- * "-Xclang". clang's cc1 invocation also contains a lot of internal
- * housekeeping flags (emit-obj, debug-info-kind, ...) that are not part
- * of the CPU resolution and must not be forwarded blindly -- only
- * "-target-cpu"/"-target-feature"/... (i.e. anything starting with
- * "-target") and the value token immediately following each of them are
- * kept, mirroring what upstream distcc/distcc#384 found to be the
- * minimal correct filter after review discussion on that PR.
- *
- * gcc's "-v -E -march=native" output likewise mixes the resolved CPU flags
- * in with unrelated driver internals (verified against real gcc output):
- * only "-m"-prefixed tokens (the resolved -march=/-mtune=/-mcpu= plus one
- * -m<feature> flag per ISA extension, e.g. -msse4.2/-mno-avx512f) are the
- * actual resolution and get forwarded; everything else (-quiet,
- * -imultiarch <triple>, --param <name>=<value>, -fasynchronous-unwind-tables,
- * -dumpbase -, the trailing bare "-") is dropped.
- *
- * @param argv the (already compiler-name-prefixed) argument vector to scan.
- * @param ret_newargv on success (return 1), set to a freshly malloc'd,
- *     NULL-terminated argv the caller owns, with the native flag(s)
- *     replaced by their resolved equivalent. Left untouched otherwise.
- * @param extra_args number of trailing NULL slots to reserve in
- *     *ret_newargv, matching dcc_copy_argv()'s contract so later callers
- *     (e.g. to append "-o foo.o") keep working unchanged.
- * @param ignore_range_min/@param ignore_range_max on success, the [min, max)
- *     index range in *ret_newargv occupied by the substituted flags, so
- *     the main dcc_scan_args() scan loop doesn't re-interpret compiler
- *     backend internals (e.g. clang's "-target-cpu") as distcc option
- *     syntax.
- *
- * @returns 1 if a native flag was found and successfully resolved; 0 if
- *     no native flag was present, OR resolution was attempted but failed
- *     for any reason (compiler doesn't support this introspection trick,
- *     unexpected output shape, subprocess failure, out of memory, ...).
- *     In the failure case the caller must fall back to its own existing
- *     safe behavior (hard-failing distribution of this compile) rather
- *     than silently shipping the unresolved "native" flag remotely.
- **/
+/*
+ * What: Resolves native CPU flags on the client.
+ * Why: Remote CPUs may support different features.
+ * From: #227 #219 distcc/distcc#384
+ */
 static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
                                      int extra_args,
                                      int *ignore_range_min,
@@ -203,24 +128,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
     if (l == 0 || !argv[0])
         return 0;
 
-    /* Used to pick which program to exec below; the actual compiler family
-     * (is_clang) is determined later from what that program tells us about
-     * itself, not from its own invoked name -- see the fgets() loop below.
-     *
-     * Deliberately NOT stripped to a basename here: argv[0] may already be
-     * an explicit path (the user ran "distcc /opt/x/cc ...", or a
-     * masquerade symlink resolved to one) rather than a bare name found on
-     * PATH. execlp() below already does the right thing with either shape
-     * on its own -- a name containing '/' is executed literally with no
-     * PATH search, a bare name is looked up on PATH -- so passing argv[0]
-     * through unchanged preserves the caller's original resolution intent.
-     * Stripping to a basename first (the previous behavior) discarded that
-     * distinction and always re-resolved via a fresh PATH search, which
-     * can silently pick a *different* binary than the one actually invoked
-     * (e.g. macOS's "cc" exposed as clang at an explicit dispatcher path
-     * not on PATH at all: the old code's PATH search for bare "cc" could
-     * fail or find an unrelated compiler, while the invoked binary itself
-     * was perfectly resolvable). */
+    /*
+     * What: Preserve the caller's compiler selector.
+     * Why: A wrapper path may select another frontend.
+     * From: #227
+     */
     compiler = argv[0];
     is_clang = 0;
 
@@ -261,9 +173,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
     }
 
     if (pid == 0) {
-        /* Child. This must never return into the caller's control flow --
-         * doing so would fork the whole distcc client in two. Any failure
-         * here must terminate the child via _exit(), never "return". */
+        /*
+         * What: Run the probe in an isolated child.
+         * Why: Failed exec must not resume the client.
+         * From: #227
+         */
         int devnull;
 
         close(outfds[1]);
@@ -273,27 +187,36 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
         dup2(infds[1], STDERR_FILENO);
         close(infds[1]);
 
-        /* Discard the (irrelevant, and otherwise stdout-polluting)
-         * preprocessed output; we only care about the verbose trace on
-         * stderr. */
+        /*
+         * What: Discard the probe's preprocessed output.
+         * Why: Only the trace carries CPU flags.
+         * From: #227
+         */
         devnull = open("/dev/null", O_WRONLY);
         if (devnull != -1) {
             dup2(devnull, STDOUT_FILENO);
             close(devnull);
         }
 
+        /*
+         * What: Request a verbose frontend trace.
+         * Why: The resolved CPU flags appear there.
+         * From: #227
+         */
         execlp(compiler, compiler, "-v", "-E", "-x", "c",
                found_arch_native ? "-march=native" : "-DDCC_MARCH_NATIVE_UNUSED",
                found_tune_native ? "-mtune=native" : "-DDCC_MTUNE_NATIVE_UNUSED",
                found_cpu_native  ? "-mcpu=native"  : "-DDCC_MCPU_NATIVE_UNUSED",
                "-", (char *) NULL);
-        /* execlp() only returns on failure. */
         _exit(127);
     }
 
-    /* Parent. */
+    /*
+     * What: Close the parent's copy of the input pipe.
+     * Why: The compiler probe must receive EOF.
+     */
     close(outfds[0]);
-    close(outfds[1]);       /* closing our copy sends EOF to the child's stdin */
+    close(outfds[1]);
     close(infds[1]);
 
     in = fdopen(infds[0], "r");
@@ -308,14 +231,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
 
             if (!cc1)
                 continue;
-            /* Determine the compiler family from the backend invocation
-             * we just observed, not from the compiler binary's own name:
-             * clang's driver always invokes its internal frontend as the
-             * literal dash-prefixed argument "-cc1"; gcc's cc1/cc1plus is
-             * passed as a bare token (or a full path), never dash-prefixed.
-             * This reads what is actually running, so it stays correct even
-             * when a dispatcher (e.g. macOS's "cc") invokes clang under a
-             * name that doesn't contain "clang". */
+            /*
+             * What: Read the frontend marker.
+             * Why: Wrapper names can hide the frontend.
+             * From: #227
+             */
             is_clang = (cc1 != buff && cc1[-1] == '-');
             a = strstr(cc1, " - ");
             if (!a)
@@ -332,13 +252,14 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
             args = argsbuf;
             break;
         }
-        fclose(in);             /* also closes infds[0] */
+        fclose(in);
     }
 
-    /* Reap the child regardless of outcome above; we don't gate success on
-     * its exit status because we may have closed its stderr pipe (and thus
-     * possibly delivered it a SIGPIPE) before it finished its own verbose
-     * trace -- harmless, since we already extracted what we needed. */
+    /*
+     * What: Reap the probe without its exit status.
+     * Why: The reader can close stderr after the trace.
+     * From: #227
+     */
     while (waitpid(pid, NULL, 0) == -1 && errno == EINTR)
         ;
 
@@ -349,9 +270,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
         return 0;
     }
 
-    /* Worst case every whitespace-separated token in the resolved argument
-     * string survives into the new argv; for clang each surviving token is
-     * additionally preceded by "-Xclang", hence the factor of two. */
+    /*
+     * What: Reserve room for expanded tokens.
+     * Why: Clang needs a wrapper for each token.
+     * From: #227
+     */
     n_words = 1;
     for (i = 0; args[i]; i++)
         if (args[i] == ' ')
@@ -372,9 +295,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
             !strcmp(argv[i], "-mtune=native") ||
             !strcmp(argv[i], "-mcpu=native")) {
             if (*ignore_range_max == *ignore_range_min) {
-                /* Insert the resolved flags once, at the position of the
-                 * first native flag encountered; later occurrences are
-                 * just dropped since they'd resolve to the same thing. */
+                /*
+                 * What: Replace the first native flag only.
+                 * Why: All occurrences use the same CPU.
+                 * From: #227
+                 */
                 int clang_force_next = 0;
 
                 *ignore_range_min = j;
@@ -384,10 +309,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
                         if (!strncmp(tok, "-target", strlen("-target"))) {
                             clang_force_next = 1;
                         } else if (!clang_force_next) {
-                            /* Not part of a "-target ... value" pair:
-                             * internal cc1 housekeeping, not CPU-resolution
-                             * data -- drop it rather than forward it
-                             * blindly. */
+                            /*
+                             * What: Skip non-target flags.
+                             * Why: Target pairs set CPUs.
+                             * From: distcc/distcc#384
+                             */
                             continue;
                         } else {
                             clang_force_next = 0;
@@ -395,16 +321,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
                         if ((b[j++] = strdup("-Xclang")) == NULL)
                             goto alloc_fail;
                     } else if (tok[0] != '-' || tok[1] != 'm') {
-                        /* gcc's "-v -E -march=native" output expands the
-                         * native flag(s) into the resolved -march=/-mtune=/
-                         * -mcpu= plus one -m<feature> flag per ISA extension
-                         * (e.g. -msse4.2, -mno-avx512f, verified against real
-                         * gcc output) -- that "-m"-prefixed set IS the CPU
-                         * resolution. It's interleaved with unrelated driver
-                         * internals (-quiet, -imultiarch <triple>, --param
-                         * <name>=<value>, -fasynchronous-unwind-tables,
-                         * -dumpbase -, the trailing bare "-") that must not
-                         * be forwarded to a remote gcc invocation. */
+                        /*
+                         * What: Keep GCC machine options.
+                         * Why: Verbose output mixes flags.
+                         * From: #227
+                         */
                         continue;
                     }
                     if ((b[j++] = strdup(tok)) == NULL)
@@ -419,10 +340,11 @@ static int dcc_resolve_march_native(char *argv[], char ***ret_newargv,
     }
 
     if (*ignore_range_max == *ignore_range_min) {
-        /* We found native flag(s) but the compiler's verbose output didn't
-         * yield anything we recognized as resolvable CPU flags (e.g. an
-         * unexpected clang cc1 output shape). Treat this the same as any
-         * other resolution failure. */
+        /*
+         * What: Reject an empty CPU expansion.
+         * Why: An unresolved native job cannot move.
+         * From: #227
+         */
         rs_log_warning("could not extract resolved CPU flags from %s "
                         "output; will not distribute this compilation",
                         compiler);
@@ -445,54 +367,94 @@ alloc_fail:
     return 0;
 }
 
-/**
- * Parse arguments, extract ones we care about, and also work out
- * whether it will be possible to distribute this invocation remotely.
- *
- * This is a little hard because the cc argument rules are pretty complex, but
- * the function still ought to be simpler than it already is.
- *
- * This code is called on both the client and the server, though they use the
- * results differently.
- *
- * This function makes a copy of the arguments, modified to ensure that
- * the arguments include '-o <filename>'.  This is returned in *ret_newargv.
- * The copy is dynamically allocated and the caller is responsible for
- * deallocating it.
- *
- * @returns 0 if it's ok to distribute this compilation, or an error code.
- **/
-int dcc_scan_args(char *argv[], char **input_file, char **output_file,
-                  char ***ret_newargv)
+/*
+ * What: Classifies known options with a separate operand.
+ * Why: Operand arity and forwarding are independent.
+ * From: #219 #398 #527
+ */
+enum dcc_operand_kind dcc_driver_operand_kind(const char *arg)
 {
-    int seen_opt_c = 0, seen_opt_s = 0;
+    static const char *const local[] = {
+        "-D", "-I", "-U", "-L", "-l", "-MF", "-MT", "-MQ",
+        "-include", "-imacros", "-iprefix", "-iwithprefix", "-isystem",
+        "-iwithprefixbefore", "-idirafter", "-iquote", "-Xpreprocessor",
+        "-x", NULL
+    };
+    static const char *const forwarded[] = {
+        "-B", "--prefix", "-F", "-u", "-Xlinker", "-Xclang",
+        "-isysroot", "--sysroot", "-resource-dir", NULL
+    };
+    int i;
+
+    for (i = 0; local[i] != NULL; i++)
+        if (!strcmp(arg, local[i]))
+            return DCC_OPERAND_LOCAL;
+    for (i = 0; forwarded[i] != NULL; i++)
+        if (!strcmp(arg, forwarded[i]))
+            return DCC_OPERAND_FORWARD;
+    return DCC_OPERAND_NONE;
+}
+
+
+/*
+ * What: Applies a split-DWARF driver mode option.
+ * Why: The last actual mode flag is authoritative.
+ * From: #398 #527
+ */
+static int dcc_split_option_mode(const char *arg,
+                                 enum dcc_split_dwarf_mode *mode)
+{
+    if (!strcmp(arg, "-gsplit-dwarf") ||
+        !strcmp(arg, "-gsplit-dwarf=split"))
+        *mode = DCC_SPLIT_DWARF_EXTERNAL;
+    else if (!strcmp(arg, "-gsplit-dwarf=single"))
+        *mode = DCC_SPLIT_DWARF_EMBEDDED;
+    else if (!strcmp(arg, "-gno-split-dwarf"))
+        *mode = DCC_SPLIT_DWARF_NONE;
+    else
+        return 0;
+    return 1;
+}
+
+
+/*
+ * What: Parses one compile and prepares a copied argv.
+ * Why: Debug options must not be inferred from operands.
+ * From: #398 #527
+ */
+int dcc_scan_args_debug(char *argv[], char **input_file, char **output_file,
+                        char ***ret_newargv, struct dcc_debug_options *debug)
+{
+    int seen_opt_c = 0, seen_opt_s = 0, custom_split_output = 0;
+    struct dcc_debug_options options = { DCC_SPLIT_DWARF_NONE, 0, 0 };
     int i;
     char *a;
     int ret;
     int ignore_range_min = 0, ignore_range_max = 0;
 
-    /* If -march/-mtune/-mcpu=native is present, try to resolve it to the
-     * local machine's actual CPU flags first; dcc_resolve_march_native()
-     * already makes its own malloc'd copy of argv (like dcc_copy_argv()
-     * below) when it succeeds. On failure (including "no native flag
-     * present") we fall through to the normal dcc_copy_argv() path below,
-     * and the existing hard-fail checks further down catch any unresolved
-     * native flag exactly as they did before this feature existed. */
+    /*
+     * What: Resolve native CPU flags first.
+     * Why: Successful expansion provides owned argv.
+     * From: #227
+     */
     if (!dcc_resolve_march_native(argv, ret_newargv, 4,
                                    &ignore_range_min, &ignore_range_max)) {
-        /* allow for -o foo.o */
         if ((ret = dcc_copy_argv(argv, ret_newargv, 4)) != 0)
             return ret;
     }
     argv = *ret_newargv;
 
-    /* FIXME: new copy of argv is leaked */
+    /*
+     * What: TODO: Audit copied argv ownership.
+     * Why: The scanner allocates a new owning vector.
+     */
 
     dcc_trace_argv("scanning arguments", argv);
 
-    /* Things like "distcc -c hello.c" with an implied compiler are
-     * handled earlier on by inserting a compiler name.  At this
-     * point, argv[0] should always be a compiler name. */
+    /*
+     * What: Reject unexpected driver-level options.
+     * Why: Implicit compiler insertion runs first.
+     */
     if (argv[0][0] == '-') {
         rs_log_error("unrecognized distcc option: %s", argv[0]);
         exit(EXIT_BAD_ARGUMENTS);
@@ -501,50 +463,57 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
     *input_file = *output_file = NULL;
 
     for (i = 0; (a = argv[i]); i++) {
-        /* Args in [ignore_range_min, ignore_range_max) are the flags
-         * dcc_resolve_march_native() substituted in place of a native
-         * flag -- e.g. clang's "-target-cpu"/"-target-feature" wrapped in
-         * "-Xclang" aren't distcc option syntax and must not be
-         * reinterpreted as such here. */
+        /*
+         * What: Skip the CPU expansion range.
+         * Why: Frontend flags are not driver options.
+         * From: #227 #219
+         */
         if (i >= ignore_range_min && i < ignore_range_max)
             continue;
-        /* A token introduced by "-Xclang" is verbatim clang cc1 payload,
-         * not distcc option syntax, so it must not be matched against the
-         * flag tests below -- e.g. a -target-feature disable value like
-         * "-xop" would otherwise satisfy the str_startswith("-x", a)
-         * language-override check and force this compile local. The
-         * ignore_range above already covers this on the client (where
-         * dcc_resolve_march_native() built the range), but the server
-         * re-scans a received argv that no longer contains -march=native,
-         * so its range is empty [0,0) and this structural guard is what
-         * protects the pairs there. "-Xclang" itself matches no branch
-         * below, so it needs no special case. */
-        if (i > 0 && !strcmp(argv[i-1], "-Xclang"))
-            continue;
         if (a[0] == '-') {
+            if (!strncmp(a, "-g", 2))
+                options.has_debug_flags = 1;
+            if (dcc_split_option_mode(a, &options.split_mode))
+                continue;
+            if (str_startswith("-fdebug-compilation-dir=", a) ||
+                str_startswith("-ffile-compilation-dir=", a))
+                options.has_compilation_dir = 1;
+            else if (!strcmp(a, "-fdebug-compilation-dir")) {
+                options.has_compilation_dir = 1;
+                if (argv[i+1])
+                    i++;
+                continue;
+            }
+
             if (!strcmp(a, "-E")) {
                 rs_trace("-E call for cpp must be local");
                 return EXIT_LOCAL_CPP;
             } else if (!strcmp(a, "-MD") || !strcmp(a, "-MMD")) {
-                /* These two generate dependencies as a side effect.  They
-                 * should work with the way we call cpp. */
+                /*
+                 * What: Allow dependency side output.
+                 * Why: These flags still run the compiler.
+                 */
             } else if (!strcmp(a, "-MG") || !strcmp(a, "-MP")) {
-                /* These just modify the behaviour of other -M* options and do
-                 * nothing by themselves. */
-            } else if (!strcmp(a, "-MF") || !strcmp(a, "-MT") ||
-                       !strcmp(a, "-MQ")) {
-                /* As above but with extra argument. */
-                i++;
+                /*
+                 * What: Allow dependency modifiers.
+                 * Why: They do not start CPP by themselves.
+                 */
+            } else if (!strcmp(a, "-x") && argv[i+1] &&
+                       !str_startswith("c", argv[i+1]) &&
+                       !str_startswith("objective-c", argv[i+1]) &&
+                       !str_startswith("go", argv[i+1])) {
+                rs_log_info("unsupported -x language; must be local");
+                return EXIT_DISTCC_FAILED;
+            } else if (dcc_driver_operand_kind(a) != DCC_OPERAND_NONE) {
+                if (argv[i+1])
+                    i++;
             } else if (!strncmp(a, "-MF", 3) || !strncmp(a, "-MT", 3) ||
                        !strncmp(a, "-MQ", 3)) {
-                /* As above, without extra argument. */
             } else if (a[1] == 'M') {
-                /* -M(anything else) causes the preprocessor to
-                    produce a list of make-style dependencies on
-                    header files, either to stdout or to a local file.
-                    It implies -E, so only the preprocessor is run,
-                    not the compiler.  There would be no point trying
-                    to distribute it even if we could. */
+                /*
+                 * What: Route preprocessing locally.
+                 * Why: CPP cannot return an object.
+                 */
                 rs_trace("%s implies -E (maybe) and must be local", a);
                 return EXIT_DISTCC_FAILED;
             } else if (!strcmp(a, "-march=native")) {
@@ -560,15 +529,11 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
                          "must be local");
                 return EXIT_DISTCC_FAILED;
             } else if (!strcmp(a, "-flto") || str_startswith("-flto=", a)) {
-                /* Only forced local when explicitly configured to, via
-                 * distcc.conf's `local-lto` or DISTCC_LOCAL_LTO (issue
-                 * #207) -- default is to distribute normally. Upstream
-                 * tried forcing these local unconditionally too
-                 * (distcc/distcc#413) then reverted it (47a19b96) with
-                 * real evidence that distributing LTO compiles reduces
-                 * build time in practice, not wastes it; see
-                 * support-upstream/issue-074-lto-distribution-revert.md.
-                 * Falls through to normal distribution by default. */
+                /*
+                 * What: Honor the LTO routing setting.
+                 * Why: Remote LTO is supported by default.
+                 * From: #207 distcc/distcc#413
+                 */
                 if (dcc_getenv_bool("DISTCC_LOCAL_LTO",
                                      dcc_client_config_get()->local_lto)) {
                     rs_trace("LTO compilation forced local by "
@@ -576,11 +541,10 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
                     return EXIT_DISTCC_FAILED;
                 }
             } else if (str_startswith("-Wa,", a)) {
-                /* Look for assembler options that would produce output
-                 * files and must be local.
-                 *
-                 * Writing listings to stdout could be supported but it might
-                 * be hard to parse reliably. */
+                /*
+                 * What: Keep assembler listings local.
+                 * Why: No wire field carries the listings.
+                 */
                 if (strstr(a, ",-a") || strstr(a, "--MD")) {
                     rs_trace("%s must be local", a);
                     return EXIT_DISTCC_FAILED;
@@ -590,12 +554,34 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
             } else if (!strcmp(a, "-fprofile-arcs")
                        || !strcmp(a, "-ftest-coverage")
 		       || !strcmp(a, "--coverage")
-		       || !strncmp(a, "-fprofile-generate", 18) /* it also has an -fprofile-generate=<path> form */
+		       || !strncmp(a, "-fprofile-generate", 18)
 		       || !strncmp(a, "-fprofile-use", 13)
 		       || !strncmp(a, "-fauto-profile", 14)
 		       || !strcmp(a, "-fprofile-correction")) {
                 rs_log_info("compiler will emit/use profile info; must be local");
                 return EXIT_DISTCC_FAILED;
+            } else if (!strcmp(a, "-dumpbase") ||
+                       !strcmp(a, "-dumpbase-ext")) {
+                enum dcc_split_dwarf_mode potential;
+
+                /*
+                 * What: Keep ambiguous mode pairs local.
+                 * Why: Drivers disagree on the next word.
+                 * From: #398 #527
+                 */
+                if (argv[i+1] &&
+                    dcc_split_option_mode(argv[i+1], &potential)) {
+                    rs_log_info("ambiguous split-DWARF operand; must be local");
+                    return EXIT_DISTCC_FAILED;
+                }
+                if (!strcmp(a, "-dumpbase"))
+                    custom_split_output = 1;
+                if (argv[i+1])
+                    i++;
+            } else if (!strcmp(a, "-dumpdir")) {
+                custom_split_output = 1;
+                if (argv[i+1])
+                    i++;
             } else if (!strcmp(a, "-frepo")) {
                 rs_log_info("compiler will emit .rpo files; must be local");
                 return EXIT_DISTCC_FAILED;
@@ -616,11 +602,10 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
             } else if (!strcmp(a, "-c")) {
                 seen_opt_c = 1;
             } else if (!strcmp(a, "-o")) {
-                /* Whatever follows must be the output */
                 a = argv[++i];
                 goto GOT_OUTPUT;
             } else if (str_startswith("-o", a)) {
-                a += 2;         /* skip "-o" */
+                a += 2;
                 goto GOT_OUTPUT;
             }
         } else {
@@ -643,9 +628,20 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
         }
     }
 
-    /* TODO: ccache has the heuristic of ignoring arguments that are not
-     * extant files when looking for the input file; that's possibly
-     * worthwhile.  Of course we can't do that on the server. */
+    /*
+     * What: Keep compiler-named split outputs local.
+     * Why: DDWO has no field for per-file output paths.
+     * From: #398 #527
+     */
+    if (custom_split_output && options.split_mode != DCC_SPLIT_DWARF_NONE) {
+        rs_log_info("custom split-DWARF output; must be local");
+        return EXIT_DISTCC_FAILED;
+    }
+
+    /*
+     * What: TODO: Evaluate input existence checks.
+     * Why: The daemon cannot see the client files.
+     */
 
     if (!seen_opt_c && !seen_opt_s) {
         rs_log_info("compiler apparently called not for compile");
@@ -661,18 +657,16 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
         return EXIT_DISTCC_FAILED;
 
     if (!*output_file) {
-        /* This is a commandline like "gcc -c hello.c".  They want
-         * hello.o, but they don't say so.  For example, the Ethereal
-         * makefile does this.
-         *
-         * Note: this doesn't handle a.out, the other implied
-         * filename, but that doesn't matter because it would already
-         * be excluded by not having -c or -S.
+        /*
+         * What: Derive an omitted output filename.
+         * Why: Only compile jobs reach this default.
          */
         char *ofile;
 
-        /* -S takes precedence over -c, because it means "stop after
-         * preprocessing" rather than "stop after compilation." */
+        /*
+         * What: Prefer -S for combined -S and -c.
+         * Why: The compiler stops before assembling.
+         */
         if (seen_opt_s) {
             if (dcc_output_from_source(*input_file, ".s", &ofile))
                 return EXIT_DISTCC_FAILED;
@@ -693,28 +687,46 @@ int dcc_scan_args(char *argv[], char **input_file, char **output_file,
     dcc_note_compiled(*input_file, *output_file);
 
     if (strcmp(*output_file, "-") == 0) {
-        /* Different compilers may treat "-o -" as either "write to
-         * stdout", or "write to a file called '-'".  We can't know,
-         * so we just always run it locally.  Hopefully this is a
-         * pretty rare case. */
+        /*
+         * What: Keep ambiguous stdout output local.
+         * Why: Compilers disagree whether '-' is a path.
+         */
         rs_log_info("output to stdout?  running locally");
         return EXIT_DISTCC_FAILED;
     }
 
+    if (debug)
+        *debug = options;
     return 0;
 }
 
 
+/*
+ * What: Scans compile argv without debug metadata.
+ * Why: Existing argument-only callers share the parser.
+ * From: #398 #527
+ */
+int dcc_scan_args(char *argv[], char **input_file, char **output_file,
+                  char ***ret_newargv)
+{
+    return dcc_scan_args_debug(argv, input_file, output_file, ret_newargv,
+                               NULL);
+}
 
-/**
- * Used to change "-c" or "-S" to "-E", so that we get preprocessed
- * source.
- **/
+
+/*
+ * What: Replaces compile actions with the new one.
+ * Why: The preprocessor must not also compile.
+ */
 int dcc_set_action_opt(char **a, const char *new_c)
 {
     int gotone = 0;
 
-    for (; *a; a++)
+    for (; *a; a++) {
+        if (a[1] && dcc_driver_operand_kind(*a) != DCC_OPERAND_NONE) {
+            a++;
+            continue;
+        }
         if (!strcmp(*a, "-c") || !strcmp(*a, "-S")) {
             *a = strdup(new_c);
             if (*a == NULL) {
@@ -722,9 +734,12 @@ int dcc_set_action_opt(char **a, const char *new_c)
                 exit(EXIT_OUT_OF_MEMORY);
             }
             gotone = 1;
-            /* keep going; it's not impossible they wrote "gcc -c -c
-             * -c hello.c" */
+            /*
+             * What: Replace every compile-stage option.
+             * Why: A later -c or -S can change the action.
+             */
         }
+    }
 
     if (!gotone) {
         rs_log_error("failed to find -c or -S");
@@ -736,60 +751,68 @@ int dcc_set_action_opt(char **a, const char *new_c)
 
 
 
-/**
- * Change object file or suffix of -o to @p ofname
- * Frees the old value, if it exists.
- *
- * It's crucially important that in every case where an output file is
- * detected by dcc_scan_args(), it's also correctly identified here.
- * It might be better to make the code shared.
- **/
+/*
+ * What: Replaces and frees the previous output path.
+ * Why: Its forms must match the argument scanner.
+ * From: #398 #527
+ */
 int dcc_set_output(char **a, char *ofname)
 {
     int i;
 
-    for (i = 0; a[i]; i++)
+    for (i = 0; a[i]; i++) {
+        if (a[i+1] && dcc_driver_operand_kind(a[i]) != DCC_OPERAND_NONE) {
+            i++;
+            continue;
+        }
         if (0 == strcmp(a[i], "-o") && a[i+1] != NULL) {
             rs_trace("changed output from \"%s\" to \"%s\"", a[i+1], ofname);
-            free(a[i+1]);
-            a[i+1] = strdup(ofname);
-            if (a[i+1] == NULL) {
+            char *newptr = strdup(ofname);
+            if (newptr == NULL) {
                 rs_log_crit("failed to allocate space for output parameter");
                 return EXIT_OUT_OF_MEMORY;
             }
+            free(a[i+1]);
+            a[i+1] = newptr;
             dcc_trace_argv("command after", a);
             return 0;
         } else if (0 == strncmp(a[i], "-o", 2)) {
             char *newptr;
             rs_trace("changed output from \"%s\" to \"%s\"", a[i]+2, ofname);
-            free(a[i]);
             if (asprintf(&newptr, "-o%s", ofname) == -1) {
                 rs_log_crit("failed to allocate space for output parameter");
                 return EXIT_OUT_OF_MEMORY;
             }
+            free(a[i]);
             a[i] = newptr;
             dcc_trace_argv("command after", a);
             return 0;
         }
+    }
 
     rs_log_error("failed to find \"-o\"");
     return EXIT_DISTCC_FAILED;
 }
 
-/**
- * Change input file to a copy of @p ifname; called on compiler.
- * Frees the old value.
- *
- * @todo Unify this with dcc_scan_args
- *
- * @todo Test this by making sure that when the modified arguments are
- * run through scan_args, the new ifname is identified as the input.
- **/
+/*
+ * What: TODO: Unify input detection and replacement.
+ * Why: The two scans must identify the same argument.
+ */
+
+/*
+ * What: Replaces the source path and frees its value.
+ * Why: Remote jobs compile the staged input.
+ */
 int dcc_set_input(char **a, char *ifname)
 {
     int i;
 
-    for (i =0; a[i]; i++)
+    for (i = 1; a[i]; i++) {
+        if (a[i+1] && (!strcmp(a[i], "-o") ||
+            dcc_driver_operand_kind(a[i]) != DCC_OPERAND_NONE)) {
+            i++;
+            continue;
+        }
         if (dcc_is_source(a[i])) {
             rs_trace("changed input from \"%s\" to \"%s\"", a[i], ifname);
             free(a[i]);
@@ -801,15 +824,15 @@ int dcc_set_input(char **a, char *ifname)
             dcc_trace_argv("command after", a);
             return 0;
         }
+    }
 
     rs_log_error("failed to find input file");
     return EXIT_DISTCC_FAILED;
 }
 
-/* Subroutine of dcc_expand_preprocessor_options().
- * Calculate how many extra arguments we'll need to convert
- * a "-Wp,..." option into regular gcc options.
- * Returns the number of extra arguments needed.
+/*
+ * What: Counts words in a -Wp option expansion.
+ * Why: The replacement argv is allocated first.
  */
 static int count_extra_args(char *dash_Wp_option) {
     int extra_args = 0;
@@ -822,7 +845,7 @@ static int count_extra_args(char *dash_Wp_option) {
         {
             char *filename = comma + 1;
             comma = strchr(filename, ',');
-            extra_args += 3;  /* "-MD", "-MF", filename. */
+            extra_args += 3;
         } else {
             extra_args++;
         }
@@ -830,12 +853,9 @@ static int count_extra_args(char *dash_Wp_option) {
     return extra_args;
 }
 
-/* Subroutine of dcc_expand_preprocessor_options().
- * Convert a "-Wp,..." option into one or more regular gcc options.
- * Copy the resulting gcc options to dest_argv, which should be
- * pre-allocated by the caller.
- * Destructively modifies dash_Wp_option as it goes.
- * Returns 0 on success, nonzero for error (out of memory).
+/*
+ * What: Expands one -Wp list into allocated entries.
+ * Why: Later passes need named dependency options.
  */
 static int copy_extra_args(char **dest_argv, char *dash_Wp_option,
                            int extra_args) {
@@ -872,15 +892,8 @@ static int copy_extra_args(char **dest_argv, char *dash_Wp_option,
 
 
 /*
- * Convert any "-Wp," options into regular gcc options.
- * We do this because it simplifies the command-line
- * option handling elsewhere; this is the only place
- * that needs to parse "-Wp," options.
- * Returns 0 on success, nonzero for error (out of memory).
- *
- * The argv array pointed to by argv_ptr when this function
- * is called must have been dynamically allocated.  It remains
- * the caller's responsibility to deallocate it.
+ * What: Expands comma-separated CPP arguments.
+ * Why: Later passes need only the ordinary argv form.
  */
 int dcc_expand_preprocessor_options(char ***argv_ptr) {
     int i, j, ret;
@@ -889,7 +902,6 @@ int dcc_expand_preprocessor_options(char ***argv_ptr) {
     int argc = dcc_argv_len(argv);
     for (i = 0; argv[i]; i++) {
         if (str_startswith("-Wp,", argv[i])) {
-            /* First, calculate how many extra arguments we'll need. */
             int extra_args = count_extra_args(argv[i]);
             assert(extra_args >= 1);
 

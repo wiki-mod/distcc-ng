@@ -21,34 +21,12 @@
  * USA.
  */
 
-                /* He who waits until circumstances completely favour *
-                 * his undertaking will never accomplish anything.    *
-                 *              -- Martin Luther                      */
 
 
-/**
- * @file
- *
- * Actually serve remote requests.  Called from daemon.c.
- *
- * @todo Make sure wait statuses are packed in a consistent format
- * (exit<<8 | signal).  Is there any platform that doesn't do this?
- *
- * @todo The server should catch signals, and terminate the compiler process
- * group before handling them.
- *
- * @todo It might be nice to detect that the client has dropped the
- * connection, and then kill the compiler immediately.  However, we probably
- * won't notice that until we try to do IO.  SIGPIPE won't help because it's
- * not triggered until we try to do IO.  I don't think it matters a lot,
- * though, because the client's not very likely to do that.  The main case is
- * probably somebody getting bored and interrupting compilation.
- *
- * What might help is to select() on the network socket while we're waiting
- * for the child to complete, allowing SIGCHLD to interrupt the select() when
- * the child completes.  However I'm not sure if it's really worth the trouble
- * of doing that just to handle a fairly marginal case.
- **/
+/*
+ * What: Serve remote compile requests.
+ * Why: One path owns input, results and job cleanup.
+ */
 
 
 
@@ -89,37 +67,46 @@
 #include "dotd.h"
 #include "fix_debug_info.h"
 #include "split_dwarf.h"
+#include "compile.h"
 #include "pathsafety.h"
 #ifdef HAVE_GSSAPI
 #include "auth.h"
 
-/* Global security context in case confidentiality/integrity */
-/* type services are needed in the future. */
+/*
+ * What: Retain the server GSSAPI context.
+ * Why: Job authentication and teardown share its handle.
+ */
 extern gss_ctx_id_t distccd_ctx_handle;
 
-/* Simple boolean, with a non-zero value indicating that the */
-/* --auth option was specified. */
+/*
+ * What: Record whether daemon authentication is enabled.
+ * Why: The GSSAPI handshake is opt-in.
+ */
 int dcc_auth_enabled = 0;
 #endif
 
-/**
- * We copy all serious distccd messages to this file, as well as sending the
- * compiler errors there, so they're visible to the client.
- **/
+/*
+ * What: Keep the descriptor for the active job log.
+ * Why: Remote diagnostics share the compiler stderr stream.
+ */
 static int dcc_compile_log_fd = -1;
 
+/*
+ * What: Declare the common job handler.
+ * Why: The transport entry point calls it before its body.
+ */
 static int dcc_run_job(int in_fd, int out_fd);
 
 
-/**
- * Copy all server messages to the error file, so that they can be
- * echoed back to the client if necessary.
- **/
+/*
+ * What: Attach the per-job diagnostic logger.
+ * Why: The client gets server warnings with compiler stderr.
+ */
 static int dcc_add_log_to_file(const char *err_fname)
 {
     if (dcc_compile_log_fd != -1) {
         rs_log_crit("compile log already open?");
-        return 0;               /* continue? */
+        return 0;
     }
 
     dcc_compile_log_fd = open(err_fname, O_WRONLY|O_CREAT|O_TRUNC, 0600);
@@ -128,7 +115,6 @@ static int dcc_add_log_to_file(const char *err_fname)
         return EXIT_IO_ERROR;
     }
 
-    /* Only send fairly serious errors back */
     rs_add_logger(rs_logger_file, RS_LOG_WARNING, NULL, dcc_compile_log_fd);
 
     return 0;
@@ -136,14 +122,21 @@ static int dcc_add_log_to_file(const char *err_fname)
 
 
 
+/*
+ * What: Close the active job log descriptor.
+ * Why: The logger must no longer reference a closed fd.
+ */
 static int dcc_remove_log_to_file(void)
 {
     if (dcc_compile_log_fd == -1) {
         rs_log_warning("compile log not open?");
-        return 0;               /* continue? */
+        return 0;
     }
 
-    /* must exactly match call in dcc_add_log_to_file */
+    /*
+     * What: Detach the per-job diagnostic logger.
+     * Why: Logger removal must match its registration level.
+     */
     rs_remove_logger(rs_logger_file, RS_LOG_WARNING, NULL,
                      dcc_compile_log_fd);
 
@@ -156,9 +149,9 @@ static int dcc_remove_log_to_file(void)
 
 
 
-/* Read and execute a job to/from socket.  This is the common entry point no
- * matter what mode the daemon is running in: preforked, nonforked, or
- * ssh/inetd.
+/*
+ * What: Authorize and dispatch a remote compile job.
+ * Why: SSH, inetd and standalone servers share this path.
  */
 int dcc_service_job(int in_fd,
                     int out_fd,
@@ -169,14 +162,14 @@ int dcc_service_job(int in_fd,
 
     dcc_job_summary_clear();
 
-    /* Log client name and check access if appropriate.  For ssh connections
-     * the client comes from a unix-domain socket and that's always
-     * allowed. */
+    /*
+     * What: Apply the client address policy.
+     * Why: SSH has no remote network address to screen.
+     */
     if ((ret = dcc_check_client(cli_addr, cli_len, opt_allowed)) != 0)
         goto out;
 
 #ifdef HAVE_GSSAPI
-    /* If requested perform authentication. */
     if (dcc_auth_enabled) {
 	    rs_log_info("Performing authentication.");
 
@@ -187,8 +180,10 @@ int dcc_service_job(int in_fd,
 	    rs_log_info("No authentication requested.");
     }
 
-    /* Context deleted here as we no longer need it.  However, we have it available */
-    /* in case we want to use confidentiality/integrity type services in the future. */
+    /*
+     * What: Release the authenticated GSSAPI context.
+     * Why: No per-job security service uses it after the check.
+     */
     if (dcc_auth_enabled) {
         dcc_gssapi_delete_ctx(&distccd_ctx_handle);
     }
@@ -203,6 +198,10 @@ out:
 }
 
 
+/*
+ * What: Allocate a temp name for preprocessed input.
+ * Why: The suffix tells the compiler its input language.
+ */
 static int dcc_input_tmpnam(char * orig_input,
                             char **tmpnam_ret)
 {
@@ -212,51 +211,27 @@ static int dcc_input_tmpnam(char * orig_input,
     input_exten = dcc_find_extension(orig_input);
     if (input_exten)
         input_exten = dcc_preproc_exten(input_exten);
-    if (!input_exten)           /* previous line might return NULL */
+    if (!input_exten)
         input_exten = ".tmp";
     return dcc_make_tmpnam("distccd", input_exten, tmpnam_ret);
 }
 
 
 
-/**
- * Check argv0 against a list of allowed commands, and possibly map it to a new value.
- * If *compiler_name is changed, the original value is free'd, and a new value is malloc'd.
- *
- * If the environment variable DISTCC_CMDLIST is set,
- * load a list of supported commands from the file named by DISTCC_CMDLIST, and
- * refuse to serve any command whose last DISTCC_CMDLIST_NUMWORDS last words
- * don't match those of a command in that list.
- * Each line of the file is simply a filename.
- * This is chiefly useful for those few installations which have so many
- * compilers available such that the compiler must be specified with an absolute pathname.
- *
- * Example: if the compilers are installed in a different location on
- * this server, e.g. if they've been copied from a shared NFS directory onto a
- * local hard drive, you might have lines like
- *   /local/tools/blort/sh4-linux/gcc-3.3.3-glibc-2.2.5/bin/sh4-linux-gcc
- *   /local/tools/blort/sh4-linux/gcc-2.95.3-glibc-2.2.5/bin/sh4-linux-gcc
- * and set DISTCC_CMDLIST_NUMWORDS=3; that way e.g. any of the commands
- *   /local/tools/gcc-3.3.3-glibc-2.2.5/bin/sh4-linux-gcc
- *   /shared/tools/gcc-3.3.3-glibc-2.2.5/bin/sh4-linux-gcc
- *   /zounds/gcc-3.3.3-glibc-2.2.5/bin/sh4-linux-gcc
- * will invoke
- *   /local/tools/blort/sh4-linux/gcc-3.3.3-glibc-2.2.5/bin/sh4-linux-gcc
- *
- * Returns 0 (which will abort the compile) if compiler not in list.
- * (This is because the list is intended to be complete,
- * and any attempt to use a command not in the list indicates a confused user.
- * FIXME: should probably give user the option of changing this
- * behavior at runtime, so normal command lookup can continue even if command
- * not found in table.)
- **/
+/*
+ * What: Remap the requested name through DISTCC_CMDLIST.
+ * Why: A configured list supplies allowed compiler names.
+ */
 static int dcc_remap_compiler(char **compiler_name)
 {
     static int cmdlist_checked=0;
     static stringmap_t *map=0;
     const char *newname;
 
-    /* load file if not already */
+    /*
+     * What: Load the daemon's command map once.
+     * Why: Prefork workers otherwise reopen it for every job.
+     */
     if (!cmdlist_checked) {
         char *filename;
         cmdlist_checked = 1;
@@ -281,16 +256,14 @@ static int dcc_remap_compiler(char **compiler_name)
     }
 
     if (!map)
-        return 1;    /* no list of allowed names, so ok */
+        return 1;
 
-    /* Find what this compiler maps to */
     newname = stringmap_lookup(map, *compiler_name);
     if (!newname) {
         rs_log_warning("lookup of %s in DISTCC_CMDLIST failed", *compiler_name);
-        return 0;    /* not in list, so forbidden.  FIXME: make failure an option */
+        return 0;
     }
 
-    /* If mapping is not the identity mapping, replace the original name */
     if (strcmp(newname, *compiler_name)) {
         rs_trace("changed compiler from %s to %s", *compiler_name, newname);
         free(*compiler_name);
@@ -300,18 +273,10 @@ static int dcc_remap_compiler(char **compiler_name)
 }
 
 
-/**
- * Find the absolute path for the first occurrence of @p compiler_name on the
- * PATH.  Print a warning if it looks like a symlink to distcc.
- *
- * We want to guard against somebody accidentally running the server with a
- * masqueraded compiler on its $PATH.  The worst that's likely to happen here
- * is wasting some time running a distcc or ccache client that does nothing,
- * so it's not a big deal.  (This could be easy to do if it's on the default
- * PATH and they start the daemon from the command line.)
- *
- * At the moment we don't look for the compiler too.
- **/
+/*
+ * What: Warn if the requested compiler is a distcc symlink.
+ * Why: Reentering the client on the daemon wastes a job.
+ */
 static int dcc_check_compiler_masq(char *compiler_name)
 {
     const char *envpath, *p, *n;
@@ -342,10 +307,10 @@ static int dcc_check_compiler_masq(char *compiler_name)
         }
 
         if (lstat(buf, &sb) == -1)
-            continue;           /* ENOENT, EACCESS, etc */
+            continue;
         if (!S_ISLNK(sb.st_mode)) {
             rs_trace("%s is not a symlink", buf);
-            break;              /* found it */
+            break;
         }
         if ((len = readlink(buf, linkbuf, sizeof linkbuf)) <= 0)
             continue;
@@ -354,10 +319,10 @@ static int dcc_check_compiler_masq(char *compiler_name)
         if (strstr(linkbuf, "distcc")) {
             rs_log_warning("%s on distccd's path is %s and really a link to %s",
                            compiler_name, buf, linkbuf);
-            break;              /* but use it anyhow */
+            break;
         } else {
             rs_trace("%s is a safe symlink to %s", buf, linkbuf);
-            break;              /* found it */
+            break;
         }
     }
 
@@ -365,33 +330,30 @@ static int dcc_check_compiler_masq(char *compiler_name)
     return 0;
 }
 
-/**
- * Make sure there is a masquerade to distcc in LIBDIR/distcc in order to
- * execute a binary of the same name.
- *
- * Before this it was possible to execute arbitrary command after connecting
- * to distcc, which is quite a security risk when combined with any local root
- * privilege escalation exploit. See CVE 2004-2687
- *
- * https://nvd.nist.gov/vuln/detail/CVE-2004-2687
- * https://github.com/distcc/distcc/issues/155
- **/
+/*
+ * What: Check the compiler against the daemon whitelist.
+ * Why: Remote jobs may select only an approved compiler.
+ * From: distcc/distcc#155
+ */
 static int dcc_check_compiler_whitelist(char *_compiler_name)
 {
     char *compiler_name = _compiler_name;
 
-    /* Support QtCreator by treating /usr/bin and /bin absolute paths as non-absolute
-     * see https://github.com/distcc/distcc/issues/279
+    /*
+     * What: Accept compiler names prefixed by /bin or /usr/bin.
+     * Why: Qt Creator can send these system compiler paths.
+     * From: distcc/distcc#279
      */
     const char *creator_paths[] = { "/bin/", "/usr/bin/", NULL };
     int i;
     for (i = 0 ; creator_paths[i] ; ++i) {
         size_t len = strlen(creator_paths[i]);
-        // /bin and /usr/bin are absolute paths (= compare from the string start)
-        // use strncasecmp() to support case-insensitive / (= on Mac).
+        /*
+         * What: Compare the standard compiler prefixes by case.
+         * Why: Some supported filesystems ignore pathname case.
+         */
         if (strncasecmp(_compiler_name, creator_paths[i], len) == 0) {
             compiler_name = _compiler_name + len;
-            // stop at the first hit
             break;
         }
     }
@@ -411,7 +373,7 @@ static int dcc_check_compiler_whitelist(char *_compiler_name)
                 free(compiler_path);
                 close(dirfd);
                 rs_log_crit("%s not in %s or %s whitelist.", compiler_name, LIBDIR "/distcc", "/usr/lib/distcc");
-                return EXIT_BAD_ARGUMENTS;           /* ENOENT, EACCESS, etc */
+                return EXIT_BAD_ARGUMENTS;
             }
             free(compiler_path);
         }
@@ -422,17 +384,19 @@ static int dcc_check_compiler_whitelist(char *_compiler_name)
     rs_trace("%s in" LIBDIR "/distcc whitelist", compiler_name);
     return 0;
 #else
-    // make do with access():
     char *compiler_path;
     int ret = 0;
     if (asprintf(&compiler_path, "%s/distcc/%s", LIBDIR, compiler_name) >= 0) {
         if (access(compiler_path, X_OK) < 0) {
             free(compiler_path);
-            /* check /usr/lib/distcc too */
+            /*
+             * What: Check the system compiler whitelist as a fallback.
+             * Why: Distribution packages may install under /usr/lib.
+             */
             if (asprintf(&compiler_path, "/usr/lib/distcc/%s", compiler_name) >= 0) {
                 if (access(compiler_path, X_OK) < 0) {
                     rs_log_crit("%s not in %s or %s whitelist.", compiler_name, LIBDIR "/distcc", "/usr/lib/distcc");
-                    ret = EXIT_BAD_ARGUMENTS;           /* ENOENT, EACCESS, etc */
+                    ret = EXIT_BAD_ARGUMENTS;
                 }
                 free(compiler_path);
             }
@@ -448,32 +412,10 @@ static int dcc_check_compiler_whitelist(char *_compiler_name)
 #endif
 }
 
-/* "--include=" (GCC/Clang's combined-form force-include flag, e.g.
- * "--include=/path/to/header.h") is listed separately from "-include" (the
- * older two-token form): tweak_include_arguments_for_server() below treats
- * whatever matched here as a literal prefix immediately followed by the
- * path, exactly like it already does for "-Ifoo" -- listing the "="
- * as part of the array entry (matching prefix_map_options's own
- * "-ffile-prefix-map=" style below) means no other logic change is
- * needed. Without this entry, a client-supplied absolute path after
- * "--include=" was never rewritten to the server's root_dir, so the
- * server looked for a path that only exists on the client -- found
- * compiling a real -sys crate (aws-lc-sys/BoringSSL) through pump mode.
- *
- * "-isysroot"/"--sysroot=" had no entry here at all until found by a
- * deliberate sweep for this same bug class: include_server/compiler_
- * defaults.py already accounts for a client-supplied sysroot when
- * deciding which absolute system-include directories need mirroring to
- * the server, so the directory *contents* land correctly under root_dir
- * -- but without a rewrite here, the compile command sent to the server
- * still names the client's own absolute sysroot path, so the compiler
- * looks for those headers at the un-mirrored client path instead of
- * where the include server actually put them (root_dir + that path).
- * Same rewrite mechanism as any other absolute path in this array --
- * the sysroot argument names a directory rather than a file, but this
- * function's rewrite is plain string prefixing with no file-vs-
- * directory distinction, so no other logic change is needed here
- * either. */
+/*
+ * What: List path-bearing include options.
+ * Why: Joined and separate operands require distinct forms.
+ */
 static const char *include_options[] = {
     "-I",
     "-include",
@@ -492,15 +434,14 @@ static const char *include_options[] = {
 };
 
 
-/**
- * Prepend @p root_dir string to source file if absolute.
- **/
+/*
+ * What: Root an absolute input path in the job mirror.
+ * Why: Relative inputs already resolve from the mirrored CWD.
+ */
 static int tweak_input_argument_for_server(char **argv,
                                            const char *root_dir)
 {
     unsigned i;
-    /* Look for the source file and act if absolute. Note: dcc_scan_args
-     * rejects compilations with more than one source file. */
     for (i=0; argv[i]; i++)
         if (dcc_is_source(argv[i]) && argv[i][0]=='/') {
             unsigned j = 0;
@@ -532,20 +473,10 @@ static const char *prefix_map_options[] = {
 };
 
 
-/**
- * Prepend @p root_dir to arguments of -f*-prefix-map= options that are
- * absolute.
- *
- * These options are used for reproducible builds: the compiler rewrites
- * an embedded build-path prefix (e.g. in debug info or in __FILE__/__LINE__
- * macro expansions) to something portable. Since distcc runs the actual
- * compile inside the server's own root_dir-relative mirror of the client's
- * filesystem, the OLD half of an OPTION=OLD=NEW argument must be rewritten
- * the same way the include/input paths already are, or the compiler on the
- * server never sees a path that actually matches what it's compiling, and
- * silently fails to substitute it (the client-visible symptom is a
- * debug-info path that still contains the server's build root).
- **/
+/*
+ * What: Root absolute prefix-map operands in the job mirror.
+ * Why: Compilers must match mirrored paths to apply a map.
+ */
 static int tweak_prefix_map_arguments_for_server(char **argv,
                                                  const char *root_dir)
 {
@@ -569,7 +500,7 @@ static int tweak_prefix_map_arguments_for_server(char **argv,
                     free(argv[i]);
                     argv[i] = buf;
                 }
-                break;  /* from the inner loop; go look at the next argument */
+                break;
             }
         }
     }
@@ -577,9 +508,10 @@ static int tweak_prefix_map_arguments_for_server(char **argv,
 }
 
 
-/**
- * Prepend @p root_dir to arguments of include options that are absolute.
- **/
+/*
+ * What: Root absolute include paths in the job mirror.
+ * Why: The daemon receives headers under the job root.
+ */
 static int tweak_include_arguments_for_server(char **argv,
                                               const char *root_dir)
 {
@@ -590,16 +522,26 @@ static int tweak_include_arguments_for_server(char **argv,
         for (j = 0; include_options[j]; ++j) {
             if (str_startswith(include_options[j], argv[i])) {
                 if (strcmp(argv[i], include_options[j]) == 0) {
-                    /* "-I foo" , change the next argument */
+                    /*
+                     * What: Read the separate include option's operand.
+                     * Why: Its path begins in the following argv element.
+                     */
                     ++i;
                     include_option = "";
                     index_of_first_filename_char = 0;
                 } else {
-                    /* "-Ifoo", change this argument */
+                    /*
+                     * What: Read a joined include option's operand.
+                     * Why: The compiler expects its option prefix to remain.
+                     */
                     include_option = include_options[j];
                     index_of_first_filename_char = strlen(include_option);
                 }
-                if (argv[i] != NULL) {  /* in case of a dangling -I */
+                /*
+                 * What: Skip a missing include operand.
+                 * Why: The compiler handles malformed commands itself.
+                 */
+                if (argv[i] != NULL) {
                     if (argv[i][index_of_first_filename_char] == '/') {
                         char *buf;
                         checked_asprintf(&buf, "%s%s%s",
@@ -613,18 +555,16 @@ static int tweak_include_arguments_for_server(char **argv,
                         argv[i] = buf;
                     }
                 }
-                break;  /* from the inner loop; go look at the next argument */
+                break;
             }
         }
     }
     return 0;
 }
 
-/* The -MT command line flag does not work as advertised for distcc:
- * it augments, rather than replace, the list of targets in the dotd file.
- * The behavior we want though, is the replacing behavior.
- * So here we delete the "-MT target" arguments, and we return the target,
- * for use in the .d rewriting in dotd.c.
+/*
+ * What: Extract the requested dependency output target.
+ * Why: The compiler otherwise adds to its own target list.
  */
 static int dcc_convert_mt_to_dotd_target(char **argv, char **dotd_target)
 {
@@ -637,37 +577,30 @@ static int dcc_convert_mt_to_dotd_target(char **argv, char **dotd_target)
         }
     }
 
-    /* if we reached the end without finding -MT, fine. */
     if (argv[i] == NULL)
         return 0;
 
-    /* if we find -MT but only at the very end, that's an error. */
     if (argv[i+1] == NULL) {
         rs_trace("found -MT at the end of the command line");
         return 1;
     }
 
-    /* the dotd_target is the argument of -MT */
     *dotd_target = argv[i+1];
 
-    /* copy the next-next argument on top of this. */
     for (; argv[i+2]; ++i) {
         argv[i] = argv[i+2];
     }
 
-    /* and then put the terminal null in. */
     argv[i] = argv[i+2];
 
     return 0;
 }
 
 
-/**
- * Add -MMD and -MF to get a .d file.
- * Find what the dotd target should be (if any).
- * Prepend @p root_dir to every command
- * line argument that refers to a file/dir by an absolute name.
- **/
+/*
+ * What: Prepare include paths and dependency output.
+ * Why: Pump compiles in the daemon's input mirror.
+ */
 static int tweak_arguments_for_server(char **argv,
                                       const char *root_dir,
                                       const char *deps_fname,
@@ -695,21 +628,10 @@ static int tweak_arguments_for_server(char **argv,
 }
 
 
-/**
- * Read the client working directory from in_fd socket,
- * and set up the server side directory corresponding to that.
- * Inputs:
- *   @p in_fd: the file descriptor for the socket.
- * Outputs:
- *   @p temp_dir: a temporary directory on the server,
- *                corresponding to the client's root directory (/),
- *   @p client_side_cwd: the current directory on the client
- *   @p server_side_cwd: the corresponding directory on the server;
- *                server_side_cwd = temp_dir + client_side_cwd
- *
- * Rejects CDIR tokens containing ".." path components that could allow
- * directory traversal (see dcc_cdir_has_path_traversal()).
- **/
+/*
+ * What: Mirror and enter the client's working directory.
+ * Why: Relative input names must resolve under the job root.
+ */
 static int make_temp_dir_and_chdir_for_cpp(int in_fd,
         char **temp_dir, char **client_side_cwd, char **server_side_cwd)
 {
@@ -721,9 +643,10 @@ static int make_temp_dir_and_chdir_for_cpp(int in_fd,
         if ((ret = dcc_r_cwd(in_fd, client_side_cwd)))
             return ret;
 
-        /* Validate the client-supplied working directory to prevent
-         * directory traversal attacks. If the CDIR token contains "..",
-         * reject the request immediately. */
+        /*
+         * What: Reject parent components in the client CWD.
+         * Why: The daemon must not leave the private input mirror.
+         */
         if (dcc_cdir_has_path_traversal(*client_side_cwd)) {
             rs_log_error("rejected CDIR with a path-traversal sequence "
                          "(must not contain '..'): %s",
@@ -735,9 +658,9 @@ static int make_temp_dir_and_chdir_for_cpp(int in_fd,
         if (*server_side_cwd == NULL) {
             ret = EXIT_OUT_OF_MEMORY;
         } else if ((ret = dcc_mk_tmp_ancestor_dirs(*server_side_cwd))) {
-            ; /* leave ret the way it is */
+            ;
         } else if ((ret = dcc_mk_tmpdir(*server_side_cwd))) {
-            ; /* leave ret the way it is */
+            ;
         } else if (chdir(*server_side_cwd) == -1) {
             ret = EXIT_IO_ERROR;
         }
@@ -745,9 +668,10 @@ static int make_temp_dir_and_chdir_for_cpp(int in_fd,
 }
 
 
-/**
- * Read a request, run the compiler, and send a response.
- **/
+/*
+ * What: Read, compile and return one remote job.
+ * Why: Each protocol owns a distinct result sequence.
+ */
 static int dcc_run_job(int in_fd,
                        int out_fd)
 {
@@ -756,8 +680,10 @@ static int dcc_run_job(int in_fd,
     int status = 0;
     char *temp_i = NULL, *temp_o = NULL;
     char *dwo_fname = NULL;
+    char *split_stage_dir = NULL, *split_client_dir = NULL;
+    struct dcc_debug_options debug;
     char *err_fname = NULL, *out_fname = NULL, *deps_fname = NULL;
-    char *temp_dir = NULL; /* for receiving multiple files */
+    char *temp_dir = NULL;
     int ret = 0, compile_ret = 0;
     char *orig_input = NULL, *orig_output = NULL;
     char *orig_input_tmp, *orig_output_tmp;
@@ -787,30 +713,28 @@ static int dcc_run_job(int in_fd,
     dcc_remove_if_exists(err_fname);
     dcc_remove_if_exists(out_fname);
 
-    /* Capture any messages relating to this compilation to the same file as
-     * compiler errors so that they can all be sent back to the client. */
     dcc_add_log_to_file(err_fname);
 
-    /* Ignore SIGPIPE; we consistently check error codes and will see the
-     * EPIPE.  Note that it is set back to the default behaviour when spawning
-     * a child, to handle cases like the assembler dying while its being fed
-     * from the compiler */
+    /*
+     * What: Ignore a broken socket signal during protocol I/O.
+     * Why: Return codes handle disconnects; children reset it.
+     */
     dcc_ignore_sigpipe(1);
 
-    /* Allow output to accumulate into big packets. */
+    /*
+     * What: Cork the job connection before reading the request.
+     * Why: Later result tokens can be buffered together.
+     */
     tcp_cork_sock(out_fd, 1);
 
     if ((ret = dcc_r_request_header(in_fd, &protover)))
         goto out_cleanup;
 
-    /* dcc_get_features_from_protover()'s return value was previously
-     * never checked here, so its own protover-rejection paths (including
-     * the new HAVE_ZSTD guard added for issue #225) had no actual effect
-     * on the connection -- the server would silently proceed with
-     * whatever *compr it fell back to, while the client (unaware of the
-     * silent downgrade) keeps sending data in the wire format it
-     * originally negotiated, causing a protocol desync rather than a
-     * clean rejection. Aborting here closes that gap. */
+    /*
+     * What: Reject unsupported protocol features immediately.
+     * Why: A mismatched compression format corrupts framing.
+     * From: #225
+     */
     if (dcc_get_features_from_protover(protover, &compr, &cpp_where)) {
         rs_log_error("client requested unsupported protocol features "
                      "(protover %d)", (int) protover);
@@ -818,11 +742,10 @@ static int dcc_run_job(int in_fd,
         goto out_cleanup;
     }
 
-    /* Logged unconditionally (not just on rejection above) so a real
-     * distccd log can be used as independent evidence of which protocol
-     * version, compression, and cpp placement a given job actually used --
-     * e.g. to confirm a zstd+pump (DCC_VER_5000) job actually took that path
-     * rather than a silently different negotiated version. */
+    /*
+     * What: Log the accepted protocol and preprocessing mode.
+     * Why: The daemon's log proves the actual transport.
+     */
     rs_log_info("accepted job with protover %d (compr %d, cpp_where %d)",
                 (int) protover, (int) compr, (int) cpp_where);
 
@@ -836,15 +759,11 @@ static int dcc_run_job(int in_fd,
     if ((ret = dcc_r_argv(in_fd, "ARGC", "ARGV", &argv)))
         goto out_cleanup;
 
-    /* This whitelist/remap check on the network-supplied argv[0] must run
-     * before dcc_scan_args(): dcc_scan_args() may itself fork+exec the
-     * compiler named in argv[0] (to resolve -march/-mtune/-mcpu=native to
-     * the server's actual CPU flags -- see dcc_resolve_march_native() in
-     * arg.c), and that exec must never run against an unvalidated,
-     * client-controlled compiler name/path. Skipping this check here would
-     * reopen the exact hole CVE-2004-2687 closed (arbitrary command
-     * execution via a crafted compiler name), just via a different call
-     * site than the actual compile job below. */
+    /*
+     * What: Check compiler permission before scanning argv.
+     * Why: Argument scanning can invoke the selected compiler.
+     * From: distcc/distcc#155
+     */
     if (!dcc_remap_compiler(&argv[0]))
         goto out_cleanup;
 
@@ -856,14 +775,14 @@ static int dcc_run_job(int in_fd,
         dcc_check_compiler_whitelist(argv[0]))
         goto out_cleanup;
 
-    if ((ret = dcc_scan_args(argv, &orig_input_tmp, &orig_output_tmp,
-                             &tweaked_argv)))
+    if ((ret = dcc_scan_args_debug(argv, &orig_input_tmp, &orig_output_tmp,
+                                   &tweaked_argv, &debug)))
         goto out_cleanup;
 
-    /* The orig_input_tmp and orig_output_tmp values returned by dcc_scan_args()
-     * are aliased with some element of tweaked_argv.  We need to copy them,
-     * because the calls to dcc_set_input() and dcc_set_output() below will
-     * free those elements. */
+    /*
+     * What: Copy the original input and output names.
+     * Why: Replacing argv values invalidates borrowed pointers.
+     */
     orig_input = strdup(orig_input_tmp);
     orig_output = strdup(orig_output_tmp);
     if (orig_input == NULL || orig_output == NULL) {
@@ -871,53 +790,46 @@ static int dcc_run_job(int in_fd,
       goto out_cleanup;
     }
 
-    /* Our new argv is what dcc_scan_args put into tweaked_argv */
-    /* Put tweaked_argv into argv, and free old argv */
     dcc_free_argv(argv);
     argv = tweaked_argv;
     tweaked_argv = NULL;
 
     rs_trace("output file %s", orig_output);
-    if ((ret = dcc_make_tmpnam("distccd", ".o", &temp_o)))
-        goto out_cleanup;
+    if (dcc_protover_is_split_dwarf_pump(protover) ||
+        debug.split_mode == DCC_SPLIT_DWARF_EMBEDDED ||
+        (protover == DCC_VER_4000 &&
+         debug.split_mode == DCC_SPLIT_DWARF_EXTERNAL)) {
+        if ((ret = dcc_stage_split_dwarf_output(orig_output,
+                     debug.split_mode == DCC_SPLIT_DWARF_EMBEDDED, &temp_o,
+                     &dwo_fname, &split_stage_dir, &split_client_dir)))
+            goto out_cleanup;
+    } else {
+        if ((ret = dcc_make_tmpnam("distccd", ".o", &temp_o)))
+            goto out_cleanup;
+        dwo_fname = dcc_make_dwo_fname(temp_o);
+        if (!dwo_fname) {
+            ret = EXIT_OUT_OF_MEMORY;
+            goto out_cleanup;
+        }
+    }
 
-    dwo_fname = dcc_make_dwo_fname(temp_o);
-    if (!dwo_fname)
-        goto out_cleanup;
-
-    /* if the protocol is multi-file, then we need to do the following
-     * in a loop.
-     */
     if (cpp_where == DCC_CPP_ON_SERVER) {
-        /* Each call's return value must be captured into ret, not just
-         * used for its truthiness in the || chain: without this, a
-         * non-zero return (e.g. dcc_r_many_files()'s EXIT_PROTOCOL_ERROR
-         * on a rejected path-traversal attempt, see #95/#292) still
-         * triggers the goto correctly, but ret is left at its prior
-         * (successful) value, so out_cleanup's switch(ret) misclassifies
-         * the job's stats (job_result falls into the default case
-         * instead of STATS_REJ_BAD_REQ) and the function's own return
-         * value reports success. The connection is still torn down
-         * either way -- this only affects stats/monitoring visibility,
-         * not the rejection itself. */
-        /* The header closure sent by the include-server is always
-         * LZO-compressed regardless of the wire protocol's negotiated
-         * compression: include_server/compress_files.py hardcodes the
-         * ".lzo"/".lzo.abs" image format and never consults protover, so
-         * this must stay DCC_COMPRESS_LZO1X even for DCC_VER_5000 (zstd,
-         * server-side cpp) -- passing the negotiated `compr` (DCC_COMPRESS_
-         * ZSTD for DCC_VER_5000) here would make dcc_r_file_beneath() try to
-         * zstd-decompress bytes that are actually LZO-compressed. Only the
-         * result path below (SERR/SOUT/DOTO/DOTD) uses `compr` as
-         * negotiated, since that data really is compressed with whatever
-         * the client and server agreed on. */
+        /*
+         * What: Retain error codes from receiving job inputs.
+         * Why: Job statistics must reflect protocol rejection.
+         * From: #95, #292
+         */
+        /*
+         * What: Receive the Pump header closure using LZO.
+         * Why: The include server's codec is independent of DDWO.
+         * From: #101
+         */
         if ((ret = dcc_r_many_files(in_fd, temp_dir, DCC_COMPRESS_LZO1X,
                                     (mode_t) opt_job_file_mode))
             || (ret = dcc_set_output(argv, temp_o))
             || (ret = tweak_arguments_for_server(argv, temp_dir, deps_fname,
                                           &dotd_target, &tweaked_argv)))
             goto out_cleanup;
-        /* Repeat the switcharoo trick a few lines above. */
         dcc_free_argv(argv);
         argv = tweaked_argv;
         tweaked_argv = NULL;
@@ -930,8 +842,10 @@ static int dcc_run_job(int in_fd,
             goto out_cleanup;
     }
 
-    /* unsafe compiler options. See  https://youtu.be/bSkpMdDe4g4?t=53m12s
-       on securing https://godbolt.org/ */
+    /*
+     * What: Filter compiler options that load external code.
+     * Why: Remote commands may not bypass the compiler policy.
+     */
     char *a;
     int i;
     for (i = 0; (a = argv[i]); i++) {
@@ -944,14 +858,10 @@ static int dcc_run_job(int in_fd,
             if (arg_sysroot) {
                 char *spec_file = strchr(a, '=') + 1;
                 size_t spec_path_size = strlen(spec_file) + strlen(arg_sysroot) + 8;
-                /* malloc(), not alloca(): this runs inside the loop over
-                 * every argument in a client-supplied compile command, and
-                 * alloca()'s allocation isn't freed until dcc_run_job()
-                 * itself returns -- not each loop iteration -- so a
-                 * compile command with many -specs= arguments would
-                 * accumulate unbounded, unfreed stack allocations bounded
-                 * only by how many such arguments the client chose to
-                 * send. free() explicitly below instead. */
+                /*
+                 * What: Allocate one specs pathname at a time.
+                 * Why: Stack allocations would persist across iterations.
+                 */
                 char *spec_path = malloc(spec_path_size);
                 if (spec_path == NULL) {
                     rs_log_error("failed to allocate %lu bytes for spec_path",
@@ -973,17 +883,14 @@ static int dcc_run_job(int in_fd,
        }
     }
 
-    /* This is exactly the untrusted-input boundary the seccomp sandbox
-     * (src/sandbox-seccomp.c) exists for: argv[0] and its arguments were
-     * chosen by a remote client, already checked above (whitelist,
-     * masquerade, -fplugin/-specs) but still not fully trusted code we
-     * are about to exec with the daemon's privileges. */
+    /*
+     * What: Run the selected compiler in the job sandbox.
+     * Why: A permitted compiler can receive untrusted options.
+     */
     if ((compile_ret = dcc_spawn_child(argv, &cc_pid,
                                        "/dev/null", out_fname, err_fname,
-                                       1 /* sandbox_seccomp */))
+                                       1  ))
         || (compile_ret = dcc_collect_child("cc", cc_pid, &status, in_fd))) {
-        /* We didn't get around to finding a wait status from the actual
-         * compiler */
         status = W_EXITCODE(compile_ret, 0);
     }
 
@@ -991,17 +898,19 @@ static int dcc_run_job(int in_fd,
         || (ret = dcc_x_cc_status(out_fd, status))
         || (ret = dcc_x_file(out_fd, err_fname, "SERR", compr, NULL))
         || (ret = dcc_x_file(out_fd, out_fname, "SOUT", compr, NULL))) {
-          /* We get a protocol derailment if we send DOTO 0 here */
+          /*
+           * What: Stop the response when the result header fails.
+           * Why: A trailing object token would corrupt result framing.
+           */
 
         if (job_result == -1)
             job_result = STATS_COMPILE_ERROR;
     } else if (WIFSIGNALED(status) || WEXITSTATUS(status)) {
-        /* Something went wrong, so send DOTO 0. The 2-int format must be
-         * used here whenever the client will be expecting it -- i.e.
-         * whenever `compr` is zstd (DCC_VER_4000 or DCC_VER_5000) -- not
-         * just for DCC_VER_4000, or a DCC_VER_5000 (zstd, server-side cpp)
-         * client would desync trying to read a second int that was never
-         * sent. */
+        /*
+         * What: Send an empty object token on compile failure.
+         * Why: Zstd peers still expect two length integers.
+         * From: #225
+         */
         if (compr == DCC_COMPRESS_ZSTD)
             dcc_x_token_2int(out_fd, "DOTO", 0, 0);
         else
@@ -1013,27 +922,42 @@ static int dcc_run_job(int in_fd,
         if (cpp_where == DCC_CPP_ON_SERVER) {
           rs_trace("fixing up debug info");
           /*
-           * We update the debugging information, replacing all occurrences
-           * of temp_dir (the server temp directory that corresponds to the
-           * client's root directory) with "/", to convert server path
-           * names to client path names.  This is safe to do only because
-           * temp_dir is of the form "/var/tmp/distccd-XXXXXX" where XXXXXX
-           * is randomly chosen by mkdtemp(), which makes it inconceivably
-           * unlikely that this pattern could occur in the debug info by
-           * chance.
+           * What: Rewrite the job mirror prefix in object debug data.
+           * Why: The debugger must resolve client source paths.
            */
           if ((ret = dcc_fix_debug_info(temp_o, "/", temp_dir)))
             goto out_cleanup;
         }
+        if (split_stage_dir) {
+            struct stat dwo_stat;
+            if ((ret = dcc_fix_debug_info(temp_o, split_client_dir,
+                                         split_stage_dir)))
+                goto out_cleanup;
+            /* What: Rewrite paths inside any emitted split unit.
+             * Why: A DWO repeats paths from the skeleton object.
+             * From: #398, #527 */
+            if (stat(dwo_fname, &dwo_stat) == 0) {
+                if (dwo_stat.st_size > 0) {
+                    if (temp_dir &&
+                        (ret = dcc_fix_debug_info(dwo_fname, "/", temp_dir)))
+                        goto out_cleanup;
+                    if ((ret = dcc_fix_debug_info(dwo_fname, split_client_dir,
+                                                 split_stage_dir)))
+                        goto out_cleanup;
+                }
+            } else if (errno != ENOENT) {
+                rs_log_error("failed to stat split-DWARF output: %s", strerror(errno));
+                ret = EXIT_IO_ERROR;
+                goto out_cleanup;
+            }
+        }
         if ((ret = dcc_x_file(out_fd, temp_o, "DOTO", compr, NULL)))
             goto out_cleanup;
-        /* What: DDWO is sent for DCC_VER_4000 (client-side cpp) and, when
-         *       enabled, for DCC_VER_6000/6001 (server-side cpp split DWARF),
-         *       where it sits between DOTO and the DOTD block below.
-         * Why: plain DCC_VER_3/5000 have no DDWO slot, so sending it there
-         *      would desync the client; dcc_x_file sends a 0-length DDWO when
-         *      the compiler emitted no .dwo (ENOENT -> empty token).
-         * From: Issue #398 */
+        /*
+         * What: Return DDWO before downstream dependency data.
+         * Why: Only split protocols have a DDWO result slot.
+         * From: #398, #527
+         */
         if (protover == DCC_VER_4000
 #ifdef HAVE_SPLIT_DWARF_PUMP
             || dcc_protover_is_split_dwarf_pump(protover)
@@ -1072,7 +996,10 @@ static int dcc_run_job(int in_fd,
 
 out_cleanup:
 
-    /* Restore the working directory, if needed. */
+    /*
+     * What: Restore the daemon working directory after a job.
+     * Why: A prefork worker may serve another client.
+     */
     if (changed_directory) {
       if (chdir(dcc_daemon_wd) != 0) {
         rs_log_warning("chdir(%s) failed: %s", dcc_daemon_wd, strerror(errno));
@@ -1080,10 +1007,10 @@ out_cleanup:
     }
 
     switch (ret) {
-    case EXIT_BUSY: /* overloaded */
+    case EXIT_BUSY:
         job_result = STATS_REJ_OVERLOAD;
         break;
-    case EXIT_IO_ERROR: /* probably client disconnected */
+    case EXIT_IO_ERROR:
         job_result = STATS_CLI_DISCONN;
         break;
     case EXIT_PROTOCOL_ERROR:
@@ -1105,7 +1032,6 @@ out_cleanup:
     dcc_job_summary_append(stats_text[job_result]);
 
     if (job_result == STATS_COMPILE_OK) {
-        /* special case, also log compiler, file and time */
         dcc_stats_compile_ok(argv[0], orig_input, start, end, time_ms);
     } else {
         dcc_stats_event(job_result);
@@ -1117,7 +1043,6 @@ out_cleanup:
     if (time_str != NULL) dcc_job_summary_append(time_str);
     free(time_str);
 
-    /* append compiler and input file info */
     if (job_result == STATS_COMPILE_ERROR
         || job_result == STATS_COMPILE_OK) {
         dcc_job_summary_append(argv[0]);
@@ -1144,6 +1069,8 @@ out_cleanup:
     free(err_fname);
     free(out_fname);
     free(dwo_fname);
+    free(split_stage_dir);
+    free(split_client_dir);
 
     free(client_cwd);
     free(server_cwd);

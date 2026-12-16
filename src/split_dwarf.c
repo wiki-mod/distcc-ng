@@ -21,18 +21,14 @@
  */
 
 /*
- * What: Split-DWARF-in-pump-mode module -- the DCC_VER_6000 (LZO) and
- * DCC_VER_6001 (Zstd) protocols that return a server-produced external ".dwo"
- * to the client via a DDWO slot between DOTO and DOTD.
- * Why: the whole feature lives here so core files only call in; all active
- * code is under HAVE_SPLIT_DWARF_PUMP and degrades to stubs when the feature
- * is configured out (--disable-split-dwarf-pump), so the client never selects
- * 600x and the server rejects it as an unknown protocol.
- * From: Issue #398
+ * What: Handles staged split DWARF data and transport.
+ * Why: Pump returns DDWO only for the 600x protocols.
+ * From: #398 #527
  */
 
 #include <config.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -44,34 +40,124 @@
 #include "hosts.h"
 #include "exitcode.h"
 #include "split_dwarf.h"
+#include "snprintf.h"
 
-/* See split_dwarf.h for the contract of each function. */
-
-int dcc_argv_wants_split_dwarf(char **argv)
+/*
+ * What: Returns the DWO name beside a received object.
+ * Why: Clients and servers must use the same DWO stem.
+ * From: #398, #527
+ */
+char *dcc_make_dwo_fname(const char *object)
 {
-#ifdef HAVE_SPLIT_DWARF_PUMP
-    /* What: last matching flag wins, matching real GCC/Clang precedence.
-     * Why: "-gsplit-dwarf -gno-split-dwarf" emits no .dwo and the reverse
-     *      does, verified against GCC 14 / Clang 19 before encoding this.
-     * From: Issue #398 */
-    int wants = 0;
-    int i;
+    const char *base = dcc_find_basename(object);
+    const char *ext = dcc_find_extension_const(base);
+    size_t len = strlen(object);
+    char *out;
 
-    for (i = 0; argv[i] != NULL; i++) {
-        if (strcmp(argv[i], "-gsplit-dwarf") == 0 ||
-            strcmp(argv[i], "-gsplit-dwarf=split") == 0)
-            wants = 1;
-        else if (strcmp(argv[i], "-gsplit-dwarf=single") == 0 ||
-                 strcmp(argv[i], "-gno-split-dwarf") == 0)
-            wants = 0;
-    }
-    return wants;
-#else
-    (void) argv;
-    return 0;
-#endif
+    if (ext != NULL && ext != base)
+        len = (size_t)(ext - object);
+    else if (len != 0 && object[len - 1] == '.')
+        len--;
+    out = malloc(len + sizeof(".dwo"));
+    if (!out)
+        return NULL;
+    memcpy(out, object, len);
+    memcpy(out + len, ".dwo", sizeof(".dwo"));
+    return out;
 }
 
+/*
+ * What: Stages split debug output in a private directory.
+ * Why: The DWO name needs an offset-safe client path.
+ * From: #398, #527
+ */
+int dcc_stage_split_dwarf_output(const char *output, int embedded,
+                               char **object, char **dwo,
+                               char **server_dir, char **client_dir)
+{
+    static const char pad[] =
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+    const char *base = dcc_find_basename(output);
+    const char *slash = base != output ? base - 1 : NULL;
+    char *stage = NULL, *dest = NULL, *leaf = NULL;
+    char *staged_object = NULL, *staged_dwo = NULL;
+    int ret = EXIT_OUT_OF_MEMORY;
+
+    if (!base[0] || strchr(base, '/') ||
+        strcmp(base, ".") == 0 || strcmp(base, "..") == 0)
+        return EXIT_BAD_ARGUMENTS;
+
+    if (slash != NULL && slash != output)
+        dest = strndup(output, (size_t)(slash - output));
+    else
+        dest = strdup(slash == output ? "/" : ".");
+    leaf = dcc_make_dwo_fname(base);
+    if (!dest || !leaf)
+        goto done;
+    if (strcmp(leaf, base) == 0) {
+        ret = EXIT_BAD_ARGUMENTS;
+        goto done;
+    }
+
+    ret = dcc_get_new_tmpdir(&stage);
+    if (ret)
+        goto done;
+
+    /* What: Grow the stage with server-generated names.
+     * Why: ELF string relocation offsets must stay fixed.
+     * From: #398, #527 */
+    while (strlen(stage) < strlen(dest)) {
+        size_t delta = strlen(dest) - strlen(stage);
+        int width = delta >= sizeof(pad) ? (int)sizeof(pad) - 1 :
+                    delta > 1 ? (int)delta - 1 : 1;
+        char *next;
+        if (checked_asprintf(&next, "%s/%.*s", stage, width, pad) < 0) {
+            ret = EXIT_OUT_OF_MEMORY;
+            goto done;
+        }
+        free(stage);
+        stage = next;
+        ret = dcc_mk_tmpdir(stage);
+        if (ret)
+            goto done;
+    }
+
+    if (checked_asprintf(&staged_dwo, "%s/%s", stage, leaf) < 0) {
+        ret = EXIT_OUT_OF_MEMORY;
+        goto done;
+    }
+    leaf[strlen(leaf) - 3] = 'o';
+    leaf[strlen(leaf) - 2] = '\0';
+    if (checked_asprintf(&staged_object, "%s/%s", stage,
+                         embedded ? base : leaf) < 0) {
+        ret = EXIT_OUT_OF_MEMORY;
+        goto done;
+    }
+    if ((ret = dcc_add_cleanup(staged_object)) ||
+        (ret = dcc_add_cleanup(staged_dwo)))
+        goto done;
+
+    *object = staged_object;
+    *dwo = staged_dwo;
+    *server_dir = stage;
+    *client_dir = dest;
+    free(leaf);
+    return 0;
+
+done:
+    free(staged_object);
+    free(staged_dwo);
+    free(stage);
+    free(dest);
+    free(leaf);
+    return ret;
+}
+
+/*
+ * What: Checks for an enabled split-DWARF Pump protocol.
+ * Why: Only those results insert DDWO before DOTD.
+ * From: #398
+ */
 int dcc_protover_is_split_dwarf_pump(enum dcc_protover protover)
 {
 #ifdef HAVE_SPLIT_DWARF_PUMP
@@ -82,6 +168,11 @@ int dcc_protover_is_split_dwarf_pump(enum dcc_protover protover)
 #endif
 }
 
+/*
+ * What: Maps a base Pump protocol to its DDWO variant.
+ * Why: The compression and preprocessing stay the same.
+ * From: #398
+ */
 enum dcc_protover dcc_split_dwarf_upgrade_protover(enum dcc_protover base)
 {
 #ifdef HAVE_SPLIT_DWARF_PUMP
@@ -93,6 +184,11 @@ enum dcc_protover dcc_split_dwarf_upgrade_protover(enum dcc_protover base)
     return base;
 }
 
+/*
+ * What: Receives nonempty DDWO beside the client object.
+ * Why: The debugger resolves the DWO from that path.
+ * From: #398 #527
+ */
 int dcc_retrieve_dwo(int net_fd, const char *output_fname,
                      struct dcc_hostdef *host)
 {
@@ -101,11 +197,11 @@ int dcc_retrieve_dwo(int net_fd, const char *output_fname,
     int ret;
     char *dwo_fname;
 
-    /* What: the length format follows the negotiated compression, like every
-     *       other token (2-int for Zstd/6001, 1-int for LZO/6000).
-     * Why: keying off host->compr, not the protocol number, keeps this
-     *      consistent with dcc_retrieve_results()' other token reads.
-     * From: Issue #398 */
+    /*
+     * What: Read the DDWO length in its wire format.
+     * Why: The fields follow the negotiated codec.
+     * From: #398
+     */
     if (host->compr == DCC_COMPRESS_ZSTD) {
         if ((ret = dcc_r_token_2int(net_fd, "DDWO", &len, &uncompr_len)))
             return ret;
@@ -113,10 +209,11 @@ int dcc_retrieve_dwo(int net_fd, const char *output_fname,
         return ret;
     }
 
-    /* What: an empty DDWO is skipped, not treated as end-of-results.
-     * Why: unlike DCC_VER_4000 (nothing follows DDWO), 600x still sends DOTD
-     *      after it, so returning early here would desync the wire.
-     * From: Issue #398 */
+    /*
+     * What: Skip the payload when DDWO is empty.
+     * Why: The 600x dependency token must follow.
+     * From: #398
+     */
     if (len == 0)
         return 0;
 

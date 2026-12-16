@@ -74,6 +74,16 @@ Protocol upgrade happens per compile job, only when the effective compiler argum
 
 Only the "does this job need the external `.dwo` transport" decision must be derived — not a full emulation of the compiler's debug-option state machine.
 
+The argument scanner consumes a known separate operand before checking the
+next compiler option. For example, `-B -gsplit-dwarf` sets a compiler prefix;
+it does not request `.dwo` output and uses the ordinary Pump protocol.
+
+GCC consumes a value after `-dumpbase` or `-dumpbase-ext`; Clang 19 treats
+those options as ignored flags. When the following word is a split-mode
+option, distcc compiles locally so the original compiler applies its own
+grammar. This is intentional routing even when fallback is disabled; it
+does not add a remote compiler probe or change the wire format.
+
 ## 5. Client-side protocol selection
 
 Host parsing is unchanged: `,lzo,cpp` still resolves to base protocol 3, `,zstd,cpp` to 5000. A pump host must never become permanently 6000/6001.
@@ -97,14 +107,29 @@ The existing `DCC_VER_4000` `DDWO` receive logic (`src/clirpc.c`) is reused or f
 
 ## 8. `.dwo` naming and debug-reference correctness
 
-Successful transport of a `.dwo` is not sufficient: GCC/Clang embed split-DWARF name/path info in the debug data, and the server compiles to a temporary output path. Before finalizing, characterize the real server-produced output for distccd's temporary object name and verify:
+The server compiles split-debug outputs in its own private stage, separate
+from the received input tree. The staged object determines a consistent DWO
+stem for the returned pair. The existing libelf path rewrite maps the stage
+prefix to the client output directory in the object and any emitted DWO.
+It preserves section offsets and handles compressed debug sections without
+changing the wire format or using the client pathname as a server write
+destination. For Clang single mode the retained reference is to the client
+object itself, with no external payload.
 
-- the client receives the expected `.o` and `.dwo` names,
-- the skeleton/debug info references the `.dwo` that actually exists on the client,
-- no server temporary pathname blocks debugger lookup,
-- a real debugger / DWARF tool can consume the result.
+Protocol 4000 carries no client working directory field. Its split-output
+path is sent absolute in the existing command arguments. If the locally
+resolved compiler identifies as Clang, its debug compilation directory is
+set to the client directory unless the user already supplied one.
 
-Do **not** preemptively extend `dcc_fix_debug_info()` to `.dwo` sections. First prove from observed compiler output whether such rewriting is actually required. (Note: `dcc_fix_debug_info()`'s libelf-based section rewrite — the shared capability of rule 86 — is available if that proof shows rewriting is needed.)
+A job with active split DWARF and a custom output name selected by
+`-dumpdir` or `-dumpbase` runs locally. The unnamed DDWO result cannot
+express the filename chosen by those options.
+
+Clang 19.1.7 can request an external split unit but select the object path
+for both outputs if an earlier `-gsplit-dwarf=single` is followed by bare
+`-gsplit-dwarf`. In affected toolchains, use `-gsplit-dwarf=split` as the
+last option. The transport follows the effective compiler mode; it
+cannot supply output the compiler did not create.
 
 ## 9. Compatibility behavior
 
