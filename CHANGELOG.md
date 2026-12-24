@@ -30,6 +30,12 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`.github/workflows/c-build.yml`**: the nightly schedule on `master` now
+  only dispatches the C build on `current_dev` instead of building the
+  `current_dev` code with `master`'s older workflow. That mix failed every
+  night because `master` still expected popt 1.19.1 and did not install
+  `libelf-dev` (issue #698).
+
 - **`popt/`**: the bundled fallback tree now vendors from `wiki-mod/popt-ng`
   (this fork's own maintained fork of `rpm-software-management/popt`,
   pinned to an exact commit) instead of that project's four-year-old

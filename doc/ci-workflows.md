@@ -37,7 +37,8 @@ actual YAML before relying on this after a workflow file changes.
   `nightly-broken`-labeled issue (issue #81 design: any caller's success
   can close an issue a different caller opened). Callers:
   `master-heartbeat.yml`, `nightly-publish.yml`, `c-build.yml` (its
-  `report` job, schedule-event only), `e2e-image-build.yml`.
+  `report` job, only in the nightly run dispatched on `current_dev`),
+  `e2e-image-build.yml`.
 - `.github/actions/failed-jobs` filters a caller's `name=result` job
   list down to the ones that actually failed or were cancelled (not
   merely skipped), for use in the standing issue's `failed_jobs` detail
@@ -94,12 +95,9 @@ see issue #81's history) -- this repo develops on `current_dev` and only
 promotes to `master` via explicit maintainer-approved release PRs.
 `nightly-publish.yml` and `master-heartbeat.yml` both self-document this: their
 `schedule` trigger has no live effect until the next `current_dev`->`master`
-promotion. `c-build.yml`'s own `schedule` trigger is already live (the
-workflow exists on `master` today), but its new `report` job is not: since
-`report` was added on `current_dev` only, `master`'s copy of `c-build.yml`
-still lacks that job entirely, so the nightly standing-issue reporting this
-table describes for `c-build.yml` has no live effect until the next
-`current_dev`->`master` promotion, same as the two workflows above.
+promotion. `c-build.yml`'s `schedule` trigger on `master` only dispatches the
+`current_dev` copy of the workflow (issue #698), so the nightly build, its
+checks and its `report` job all come from the same `current_dev` commit.
 `codeql.yml`, `scorecard.yml`, `openssf-baseline-recheck.yml`, and
 `osv-scanner.yml` carry no such caveat and are treated as already live.
 
