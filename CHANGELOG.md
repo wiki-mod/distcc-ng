@@ -30,6 +30,15 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
+  now keep the result of `strrchr()` on their `const char *` argument in a
+  `const char *`. glibc 2.43 returns a `const`-qualified pointer from
+  `strrchr()` for a `const` argument in C23 mode, so the old `char *`
+  variable failed the default `-Werror` build with
+  `-Werror=discarded-qualifiers` on Ubuntu 26.04 (the current
+  `ubuntu-latest` CI runner) and other distributions with glibc 2.43.
+  Neither function writes through the pointer; behavior is unchanged.
+
 - **`.github/workflows/c-build.yml`**: the nightly schedule on `master` now
   only dispatches the C build on `current_dev` instead of building the
   `current_dev` code with `master`'s older workflow. That mix failed every
