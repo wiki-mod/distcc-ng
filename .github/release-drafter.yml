@@ -8,7 +8,7 @@ tag-template: 'v$RESOLVED_VERSION-NG'
 # What: Format each entry as its PR number and title.
 # Why: Native placeholders avoid a custom renderer.
 # From: #121, #123
-change-template: '* #$NUMBER | $TITLE'
+change-template: '* $CHANGE_REFERENCE | $CHANGE_TITLE'
 change-title-escapes: '\<*_&'
 
 # What: Group PRs by their automatically assigned labels.

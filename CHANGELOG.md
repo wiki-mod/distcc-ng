@@ -84,6 +84,11 @@ See [the canonical release sequence](doc/combined-test-and-release_checklist.md#
 
 ### Fixed
 
+- **`.github/release-drafter.yml`**: the entry template uses the
+  `$CHANGE_REFERENCE` and `$CHANGE_TITLE` variables. release-drafter 8
+  (#714) removed `$NUMBER` and `$TITLE` and stopped updating the release
+  draft with an error.
+
 - Fix GDB lookup of split DWARF data after remote builds. Use the normal Pump
   protocol for unambiguous option values that resemble a split flag. Keep
   custom-named outputs and compiler-dependent split flag operands local.
