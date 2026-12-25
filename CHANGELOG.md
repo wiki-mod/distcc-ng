@@ -30,6 +30,10 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`.github/release-drafter.yml`**: the entry template uses the
+  `$CHANGE_REFERENCE` and `$CHANGE_TITLE` variables. release-drafter 8
+  (#715) removed `$NUMBER` and `$TITLE` and rejects the old template.
+
 - **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
   now keep the result of `strrchr()` on their `const char *` argument in a
   `const char *`. glibc 2.43 returns a `const`-qualified pointer from
