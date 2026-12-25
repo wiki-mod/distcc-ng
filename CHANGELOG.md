@@ -30,6 +30,25 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **`.github/release-drafter.yml`**: the entry template uses the
+  `$CHANGE_REFERENCE` and `$CHANGE_TITLE` variables. release-drafter 8
+  (#715) removed `$NUMBER` and `$TITLE` and rejects the old template.
+
+- **`src/filename.c`**: `dcc_find_basename()` and `dcc_output_from_source()`
+  now keep the result of `strrchr()` on their `const char *` argument in a
+  `const char *`. glibc 2.43 returns a `const`-qualified pointer from
+  `strrchr()` for a `const` argument in C23 mode, so the old `char *`
+  variable failed the default `-Werror` build with
+  `-Werror=discarded-qualifiers` on Ubuntu 26.04 (the current
+  `ubuntu-latest` CI runner) and other distributions with glibc 2.43.
+  Neither function writes through the pointer; behavior is unchanged.
+
+- **`.github/workflows/c-build.yml`**: the nightly schedule on `master` now
+  only dispatches the C build on `current_dev` instead of building the
+  `current_dev` code with `master`'s older workflow. That mix failed every
+  night because `master` still expected popt 1.19.1 and did not install
+  `libelf-dev` (issue #698).
+
 - **`popt/`**: the bundled fallback tree now vendors from `wiki-mod/popt-ng`
   (this fork's own maintained fork of `rpm-software-management/popt`,
   pinned to an exact commit) instead of that project's four-year-old

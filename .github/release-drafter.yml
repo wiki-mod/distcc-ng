@@ -12,10 +12,10 @@
 name-template: 'v$RESOLVED_VERSION-NG'
 tag-template: 'v$RESOLVED_VERSION-NG'
 
-# $NUMBER/$TITLE/$BODY/$AUTHORS are release-drafter's own first-class
+# $CHANGE_REFERENCE/$CHANGE_TITLE/$CHANGE_BODY/$CHANGE_AUTHORS are release-drafter's own first-class
 # template variables -- no regex needed, unlike the git-cliff Tera
 # template this replaces.
-change-template: '* #$NUMBER | $TITLE'
+change-template: '* $CHANGE_REFERENCE | $CHANGE_TITLE'
 change-title-escapes: '\<*_&'
 
 # PRs get sorted into these sections by label. Labels are assigned
