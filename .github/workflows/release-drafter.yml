@@ -58,6 +58,8 @@ jobs:
       # on master); v7 doesn't need it, though the duplicate is left in place
       # as harmless redundancy rather than removed as part of this change.
       - uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        with:
+          dry-run: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
