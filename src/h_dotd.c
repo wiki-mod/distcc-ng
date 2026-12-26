@@ -36,6 +36,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <errno.h>
+#include "distcc.h"
 #include "dotd.h"
 #include "trace.h"
 
@@ -60,7 +61,11 @@ int main(int argc, char *argv[])
         char *dotd_fname;
         int needs_dotd, sets_dotd_target;
         char *dotd_target;
-        dcc_get_dotd_info(argv + 2, &dotd_fname, &needs_dotd, &sets_dotd_target,
+        char *input_file, *output_file;
+        char **new_args;
+        if (dcc_scan_args(argv + 2, &input_file, &output_file, &new_args))
+            return 1;
+        dcc_get_dotd_info(argv + 2, output_file, &dotd_fname, &needs_dotd, &sets_dotd_target,
                           &dotd_target);
         /* Print out in a format easily digested in Python. */
         printf("{'dotd_fname':'%s', 'needs_dotd':%d, 'sets_dotd_target':%d,"

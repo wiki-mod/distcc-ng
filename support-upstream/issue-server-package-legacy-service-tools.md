@@ -51,8 +51,9 @@ is still installed, but the account is missing. The fork creates the account in
 exist yet. Upstream's own changelog states that `useradd` was moved to the
 post-install stage in 3.0, without giving a reason.
 
-Server packages built with `make rpm` and installed on Fedora 44, with
-`useradd` replaced by a script that returns 77:
+Server packages built with `make rpm` and installed in a `fedora:44`
+container (not the Buildtools image, which has no `dnf`), with `useradd`
+replaced by a script that returns 77:
 
 | Package | `dnf install` | Installed | Account |
 |---|---|---|---|

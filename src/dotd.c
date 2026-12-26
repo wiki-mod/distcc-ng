@@ -162,7 +162,8 @@ int dcc_cleanup_dotd(const char *dotd_fname,
 
 /* Go through arguments (in @p argv), and relevant environment variables, and
  * find out where the dependencies output should go.  Return that location in a
- * newly allocated string in @p dotd_fname.  @p needs_dotd is set to true if the
+ * newly allocated string in @p dotd_fname.  @p output_file is the object file
+ * from dcc_scan_args().  @p needs_dotd is set to true if the
  * compilation command line and environment imply that a .d file must be
  * produced.  @p sets_dotd_target is set to true if there is a -MQ or -MT
  * option.  This is to be used on the client, so that the client knows where to
@@ -174,15 +175,13 @@ int dcc_cleanup_dotd(const char *dotd_fname,
  *
  * TODO(manos): it does not support SUNPRO_DEPENDENCIES.
  */
-int dcc_get_dotd_info(char **argv, char **dotd_fname,
+int dcc_get_dotd_info(char **argv, const char *output_file,
+                      char **dotd_fname,
                       int *needs_dotd, int *sets_dotd_target,
                       char **dotd_target)
 {
     char *deps_output = 0;
 
-    char *input_file;
-    char *output_file;
-    char **new_args;  /* will throw this away */
     int has_driver_md = 0;
     char *env_var = 0;
     int i;
@@ -259,15 +258,12 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
 
     /* and it's not set explicitly in the variable */
 
-    { /* Call dcc_scan_args to find the input/output files in order to calculate
-         a name for the .d file.*/
-
+    {
         char *extension;
         char *tmp_dotd_fname;
-        dcc_scan_args(argv, &input_file, &output_file, &new_args);
         /*
          * What: Derive the name from the object file.
-         * Why: The scan also resolves -oFILE and no -o.
+         * Why: The caller's scan resolved -oFILE and no -o.
          */
         tmp_dotd_fname = strdup(output_file);
         if (tmp_dotd_fname == NULL) return EXIT_OUT_OF_MEMORY;
@@ -314,7 +310,7 @@ int dcc_dotd_cpp_args(char **argv, const char *output_file,
     if (!dcc_argv_search(argv, "-MD") && !dcc_argv_search(argv, "-MMD"))
         return 0;
 
-    if ((ret = dcc_get_dotd_info(argv, &dotd_fname, &needs_dotd,
+    if ((ret = dcc_get_dotd_info(argv, output_file, &dotd_fname, &needs_dotd,
                                  &sets_dotd_target, &dotd_target)))
         return ret;
     if ((ret = dcc_copy_argv(argv, cpp_argv, 4))) {

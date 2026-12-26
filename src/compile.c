@@ -1045,7 +1045,7 @@ dcc_build_somewhere(char *argv[],
          */
         if (remotecpp_server_argv == NULL) {
             char *dotd_target = NULL;
-            dcc_get_dotd_info(argv, &deps_fname, &needs_dotd,
+            dcc_get_dotd_info(argv, output_fname, &deps_fname, &needs_dotd,
                               &sets_dotd_target, &dotd_target);
             if (deps_fname && !dcc_sane_env_path(deps_fname)) {
                 rs_log_warning("ignoring malformed dependency filename "

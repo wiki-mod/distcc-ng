@@ -3114,6 +3114,7 @@ class DependencyOutput_Case(CompileHello_Case):
         ("-MMD -o obj.dir/x.o -MT first -MT second", True),
         ("-MMD -o obj.dir/x.o -MT first -MQ 'a$b'", True),
         ("-MMD -o 'obj.dir/a$b.o'", True),
+        ("-march=native -MMD -o obj.dir/x.o", True),
         ("-Wp,-MMD,obj.dir/deps -o obj.dir/x.o", False),
     ]
 
@@ -3137,6 +3138,8 @@ class DependencyOutput_Case(CompileHello_Case):
                 rules[name] = (target.split(), sources.split())
         return rules
 
+    # What: Compares each option set with a direct compile.
+    # Why: Make relies on the exact file name and target.
     def runtest(self):
         for options, same_target in self.cases:
             args = "%s -c %s %s" % (self._cc, self.sourceFilename(), options)
