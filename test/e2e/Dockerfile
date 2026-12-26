@@ -33,7 +33,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # deployment with libseccomp installed actually takes. docker/verify/ and
 # test/e2e-full/ already install it; this image was the sole holdout.
 RUN apt-get update && \
- apt-get dist-upgrade -y && \
+    apt-get dist-upgrade -y && \
     apt-get install -y --no-install-recommends \
       autoconf \
       automake \
