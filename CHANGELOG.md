@@ -84,6 +84,23 @@ See [the canonical release sequence](doc/combined-test-and-release_checklist.md#
 
 ### Fixed
 
+- **Dependency files now match the ones the compiler writes itself**
+  (issue #460, PR #706 review): with `-MD`/`-MMD` and an object file in
+  another directory, distcc wrote the `.d` file to the wrong place and with
+  the wrong Make target, so a later header change could go unnoticed. Pump
+  mode dropped the first of several `-MT` targets and misplaced the file for
+  `-oFILE`. Several `-MT` targets in pump mode also need an updated
+  `distccd`. `-Wp,-MD,FILE` and `-Wp,-MMD,FILE` jobs are distributed as before.
+- **Alpine packages: `distccd` starts and accepts compile jobs** (issue #398,
+  PR #706 review): the package now installs the compiler links in
+  `/usr/lib/distcc`, without which `distccd` refused to start. A failure to
+  create the `distcc` account now stops the installation.
+- **RPM server package: a failed `distcc` account creation now stops the
+  installation** (PR #706 review) instead of leaving a server without its
+  service account.
+- **Tests: leftover files that cannot be removed now fail the test** (PR #706
+  review) instead of being ignored.
+
 - **`.github/release-drafter.yml`**: the entry template uses the
   `$CHANGE_REFERENCE` and `$CHANGE_TITLE` variables. release-drafter 8
   (#714) removed `$NUMBER` and `$TITLE` and stopped updating the release
