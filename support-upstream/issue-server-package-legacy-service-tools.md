@@ -39,3 +39,25 @@ fixed Buildtools packages installed and removed on both Fedora 44 and Debian
 13, with an existing `distcc` account and a package-created log owned by
 that account before removal. These are fork package tests, not executions of
 an upstream-built package.
+
+## Masked account creation on Red Hat systems
+
+**Checked against upstream commit:** [`8d569d19`](https://github.com/distcc/distcc/commit/8d569d192141615e26a3f0b65315822e7c814c3d) (`master`, checked 2026-12-26).
+
+The [server `%post` script](https://github.com/distcc/distcc/blob/8d569d192141615e26a3f0b65315822e7c814c3d/packaging/RedHat/rpm.spec#L122-L136) creates the
+service account with `useradd ... &>/dev/null || :`. If that fails, the package
+is still installed, but the account is missing. The fork creates the account in
+`%pre`, where RPM can still stop the installation, and only if it does not
+exist yet. Upstream's own changelog states that `useradd` was moved to the
+post-install stage in 3.0, without giving a reason.
+
+Server packages built with `make rpm` and installed on Fedora 44, with
+`useradd` replaced by a script that returns 77:
+
+| Package | `dnf install` | Installed | Account |
+|---|---|---|---|
+| Fork before the fix | exit 0 | yes | missing |
+| Fork after the fix | exit 1, shows the `useradd` error | no | missing |
+
+A fresh installation and one with an existing account both succeeded with the
+fixed package. An upstream-built package was not tested.

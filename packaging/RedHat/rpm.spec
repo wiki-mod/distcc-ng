@@ -132,6 +132,10 @@ rm -rf $RPM_BUILD_ROOT
 Summary: Server side program for distributed C/C++ compilations.
 Group: Development/Languages
 Provides: distccd
+# What: Install the account tools before the server.
+# Why: The pre-install script needs them.
+Requires(pre): /usr/bin/getent
+Requires(pre): /usr/sbin/useradd
 # What: Replace the distribution's distcc server.
 # Why: Fedora and RHEL ship overlapping server paths.
 # From: #412 #437
@@ -163,24 +167,29 @@ faster than a local compile.
 %doc %{_mandir}/man1/distccd.1.gz
 
 %pre server
-
-%post server
+# What: Create the Red Hat service account before unpacking.
+# Why: RPM only aborts an installation from this stage.
 DISTCC_USER=distcc
-if [ -s /etc/redhat-release ]; then
-  if %{has_legacy_sysv}; then
-    /sbin/service distcc stop &>/dev/null || :
-  fi
+if [ -s /etc/redhat-release ] && ! getent passwd "$DISTCC_USER" > /dev/null; then
   if [ -r /etc/init.d/functions ] &&
      grep -F 'nice initlog $INITLOG_ARGS -c "su - $user' /etc/init.d/functions |
        grep -Fv '.-s ' > /dev/null; then
     # What: Keep a login shell but no home directory.
     # Why: Legacy Red Hat invokes the service via su -.
     # From: #284
-    /usr/sbin/useradd -d /nonexistent -r $DISTCC_USER &>/dev/null || :
+    /usr/sbin/useradd -d /nonexistent -r $DISTCC_USER || exit 1
   else
     # What: Disable shell login for modern service users.
     # Why: These init scripts do not need a login shell.
-    /usr/sbin/useradd -d /nonexistent -r -s /sbin/nologin $DISTCC_USER &>/dev/null || :
+    /usr/sbin/useradd -d /nonexistent -r -s /sbin/nologin $DISTCC_USER || exit 1
+  fi
+fi
+
+%post server
+DISTCC_USER=distcc
+if [ -s /etc/redhat-release ]; then
+  if %{has_legacy_sysv}; then
+    /sbin/service distcc stop &>/dev/null || :
   fi
 else
   echo Creating $DISTCC_USER user...
