@@ -91,7 +91,8 @@ See [the canonical release sequence](doc/combined-test-and-release_checklist.md#
   mode dropped the first of several `-MT` targets and misplaced the file for
   `-oFILE`. Several `-MT` targets in pump mode also need an updated
   `distccd`. An older client using pump mode and the joined form `-MTname`
-  gets the object file as an extra target from an updated `distccd`. `-Wp,-MD,FILE` and `-Wp,-MMD,FILE` jobs are distributed as before.
+  gets the object file as an extra target from an updated `distccd`.
+  `-Wp,-MD,FILE` and `-Wp,-MMD,FILE` jobs are distributed as before.
 - **Alpine packages: `distccd` starts and accepts compile jobs** (issue #398,
   PR #706 review): the package now installs the compiler links in
   `/usr/lib/distcc`, without which `distccd` refused to start. A failure to

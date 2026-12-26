@@ -3152,8 +3152,10 @@ class DependencyOutput_Case(CompileHello_Case):
             if actual != expected:
                 self.fail("%s: expected %r, got %r"
                           % (options, expected, actual))
+        # What: Counts the jobs that the daemon accepted.
+        # Why: COMPILE_OK can appear after the client exits.
         with open(self.daemon_logfile) as f:
-            jobs = f.read().count("COMPILE_OK")
+            jobs = f.read().count("accepted job with protover")
         self.assert_equal(jobs, len(self.cases))
 
 
