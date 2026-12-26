@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1.7
 
-ARG DEBIAN_IMAGE=debian@sha256:d07d1b51c39f51188e60be9b64e6bf769fa94e187f092bc32b91305cfa34ba5a
+# What: Set by the caller from docker/base/Dockerfile.
+# Why: Without it, the build fails on scratch.
+ARG DEBIAN_IMAGE
 
-FROM ${DEBIAN_IMAGE} AS build
+FROM ${DEBIAN_IMAGE:-scratch} AS build
 
 ARG VCS_REF=unknown
 ARG VERSION=allinkl
@@ -66,7 +68,7 @@ RUN ./autogen.sh && \
 RUN make install DESTDIR=/out-pump && \
     mv /out-pump/usr/local/bin/pump /out-pump/usr/local/bin/distcc-pump
 
-FROM ${DEBIAN_IMAGE} AS runtime
+FROM ${DEBIAN_IMAGE:-scratch} AS runtime
 
 ARG VCS_REF=unknown
 ARG VERSION=allinkl
@@ -120,7 +122,7 @@ CMD ["distccd", "--daemon", "--no-detach", "--log-stderr", "--allow", "127.0.0.1
 #   precedent of a separate package per build variant, not a second tag
 #   on plain distcc-ng.
 # From: Issue #181
-FROM ${DEBIAN_IMAGE} AS runtime-pump
+FROM ${DEBIAN_IMAGE:-scratch} AS runtime-pump
 
 ARG VCS_REF=unknown
 ARG VERSION=allinkl

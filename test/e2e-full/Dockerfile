@@ -36,9 +36,11 @@
 # at build time -- keeps both images generic/reusable across runs and avoids
 # a large tarball download landing in every image layer when only one
 # workload is actually exercised per run.
-ARG DEBIAN_IMAGE=debian@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28aa50c09fd5ed7a4
+# What: Set by the caller from docker/base/Dockerfile.
+# Why: Without it, the build fails on scratch.
+ARG DEBIAN_IMAGE
 
-FROM ${DEBIAN_IMAGE} AS workload_base
+FROM ${DEBIAN_IMAGE:-scratch} AS workload_base
 
 ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /work
@@ -156,7 +158,7 @@ CMD ["sleep", "infinity"]
 
 # --- Stable native-reference container: Debian's own packaged distcc AND ---
 # distcc-pump (separate packages, both exercised -- design point 3), pinned
-# to the same Debian release as docker/release/Dockerfile's base image.
+# to the shared Debian image from docker/base/Dockerfile.
 # Stays constant across runs, unlike the `ng` stage above.
 FROM workload_base AS native
 

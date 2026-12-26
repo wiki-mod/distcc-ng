@@ -33,6 +33,7 @@ lzo/                     # bundled minilzo (LZO compression, always available)
 test/                    # comfychair-based test harness (testdistcc.py — real e2e-ish
                          # daemon+compile tests, not just unit tests)
 packaging/               # RPM/.deb packaging (rpm.spec, rpm.sh, deb.sh)
+docker/base/             # Debian base image shared by all images
 docker/release/          # Release container image
 doc/                     # combined-test-and-release_checklist.md,
                          # compatibility-policy.md, protocol docs

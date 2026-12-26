@@ -27,7 +27,7 @@ actual YAML before relying on this after a workflow file changes.
 | `package-release.yml` | `push: tags: v*`, `workflow_dispatch` | Real tagged-release path: build+test, packages+SBOM, multi-arch container build+scan+manifest, GitHub Release | GHCR `distcc-ng`/`distcc-ng-pump`, GitHub Release, SBOMs, attestations |
 | `release-drafter.yml` | `push` to `current_dev`, `pull_request: [opened, reopened, synchronize]`, `workflow_dispatch` | Maintains a draft GitHub Release; separately autolabels PRs | draft release, PR category labels |
 | `scorecard.yml` | `push` (`current_dev`/`master`), `branch_protection_rule`, `schedule 06:00 Sun`, `workflow_dispatch` | OpenSSF Scorecard trial run (`publish_results: false`) | SARIF -> code-scanning, 5-day artifact |
-| `verify-image-build.yml` | `push`/`pull_request` path-filtered `docker/verify/**`, `workflow_dispatch` | Builds+proves `docker/verify/Dockerfile` (ptrace self-test, real build+check, ccache+Redis round-trip, signed Samba configure dry-run) | GHCR `distcc-ng-buildtools:latest`+`:<sha>` |
+| `verify-image-build.yml` | `push`/`pull_request` path-filtered `docker/verify/**`, `docker/base/**`, `workflow_dispatch` | Builds+proves `docker/verify/Dockerfile` (ptrace self-test, real build+check, ccache+Redis round-trip, signed Samba configure dry-run) | GHCR `distcc-ng-buildtools:latest`+`:<sha>` |
 
 ## Cross-reference matrix
 

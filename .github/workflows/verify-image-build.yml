@@ -32,6 +32,8 @@ on:
     branches:
       - current_dev
     paths:
+      - 'docker/base/**'
+      - 'scripts/debian-base-image.sh'
       - 'docker/verify/**'
       - '.github/workflows/verify-image-build.yml'
   # See c-build.yml's pull_request block for why ready_for_review is
@@ -39,6 +41,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - 'docker/base/**'
+      - 'scripts/debian-base-image.sh'
       - 'docker/verify/**'
       - '.github/workflows/verify-image-build.yml'
 
@@ -93,7 +97,10 @@ jobs:
         # ASan, UBSan, valgrind, binutils, ripgrep/grep/less, ccache) already
         # fails this step on any tool regression -- see the Dockerfile.
         run: |
-          docker build -f docker/verify/Dockerfile -t distcc-ng-verify:ci .
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
+          docker build -f docker/verify/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
+            -t distcc-ng-verify:ci .
 
       - name: Ptrace-dependent tool self-test (gdb/strace/ltrace)
         # Logic lives in docker/verify/ci.sh's step_ptrace_selftest() (Issue #285).
@@ -147,8 +154,10 @@ jobs:
         run: |
           set -euo pipefail
           SHORT_SHA="$(git rev-parse --short HEAD)"
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
           docker build \
             --file docker/verify/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
             --build-arg "VCS_REF=$(git rev-parse HEAD)" \
             --build-arg "VERSION=${SHORT_SHA}" \
             --tag "${IMAGE_BASE}:latest" \

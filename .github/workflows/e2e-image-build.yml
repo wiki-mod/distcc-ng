@@ -5,9 +5,9 @@ name: E2E test image build+publish
 # image's own embedded self-test, and (outside pull_request) publishes it
 # to GHCR as distcc-ng-e2e:latest. Kept as its own file rather than folded
 # into verify-image-build.yml per AGENTS.md rule 61 (different image,
-# consumers, and schedule). Deliberately not pinned to a fixed base-image
-# digest, so the daily schedule rebuild picks up current trixie-slim
-# updates as an early-warning canary.
+# consumers, and schedule). The base image comes from
+# docker/base/Dockerfile; the daily rebuild still installs the current
+# Debian packages as an early-warning canary.
 # Why: Pre-building and publishing (maintainer decision, 2026-07-28) lets a
 # later change switch test workflows to pull a known-good image instead of
 # reassembling it live each run; that consumer switch itself is out of
@@ -25,6 +25,8 @@ on:
     branches:
       - current_dev
     paths:
+      - 'docker/base/**'
+      - 'scripts/debian-base-image.sh'
       - 'test/e2e/Dockerfile'
       - '.github/workflows/e2e-image-build.yml'
   # What: ready_for_review is listed explicitly.
@@ -33,13 +35,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - 'docker/base/**'
+      - 'scripts/debian-base-image.sh'
       - 'test/e2e/Dockerfile'
       - '.github/workflows/e2e-image-build.yml'
   schedule:
-    # What: Daily rebuild so the image always carries current trixie-slim
-    # updates.
-    # Why: 02:00 UTC avoids this repo's other daily/weekly schedules; see
-    # the header comment above for why the base image is unpinned.
+    # What: Daily rebuild so the image installs current Debian packages.
+    # Why: 02:00 UTC avoids this repo's other daily/weekly schedules.
     # From: PR #354
     - cron: '0 2 * * *'
 
@@ -130,11 +132,15 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Build test/e2e/Dockerfile
-        run: docker build -f test/e2e/Dockerfile -t distcc-ng-e2e:selftest .
+        run: |
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
+          docker build -f test/e2e/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
+            -t distcc-ng-e2e:selftest .
 
       # What: Saved and handed to publish as an artifact rather than
       # rebuilt there, guarded on publish-eligibility.
-      # Why: The base image is deliberately unpinned, so a second,
+      # Why: The apt packages are deliberately unpinned, so a second,
       # independent `docker build` in publish is not guaranteed to
       # reproduce the exact bytes that passed the self-test above; a
       # non-eligible run (pull_request, off-current_dev dispatch) skips
@@ -256,7 +262,7 @@ jobs:
       # ancestry is the correct signal because run_id/run_attempt alone
       # reflect creation order, not build recency, and two builds of the
       # same commit are not guaranteed to be byte-identical given the
-      # deliberately mutable base image and apt sources.
+      # deliberately mutable apt sources.
       # From: PR #476
       - name: Move :latest only if this build is not older than what is published
         env:

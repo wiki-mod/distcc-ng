@@ -20,6 +20,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+DEBIAN_IMAGE="$(sh ../../scripts/debian-base-image.sh)"
+export DEBIAN_IMAGE
+
 # Exported so docker-compose interpolates it into the client service's command.
 export E2E_CLIENT_SCRIPT="${E2E_CLIENT_SCRIPT:-test/e2e/client-build.sh}"
 readonly SCENARIO="${E2E_SCENARIO:-distcc-ng self-compile}"

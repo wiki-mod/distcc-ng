@@ -52,10 +52,9 @@ of the pulled base, not a naive `docker pull && docker compose up` using
 today's `Dockerfile` unchanged.
 
 That workflow also rebuilds this image **once a day** (`0 2 * * *` UTC),
-deliberately not pinned to a fixed base-image digest the way
-`docker/release/Dockerfile`/`docker/verify/Dockerfile` are -- the daily
-rebuild picks up Debian trixie-slim's latest security/backport updates on
-purpose, so a break caused by an upstream package update surfaces quickly
+on the Debian image from `docker/base/Dockerfile` that all images share.
+The daily rebuild installs the current Debian packages on purpose, so a
+break caused by an upstream package update surfaces quickly
 (the same "nightly-broken"-style standing-issue reporting the other
 scheduled workflows use) rather than sitting undetected for weeks. Note:
 GitHub only honors a workflow's `schedule` trigger from the copy on the

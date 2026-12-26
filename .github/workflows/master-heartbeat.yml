@@ -97,7 +97,10 @@ jobs:
       - uses: $/.github/actions/harden-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the e2e image (same toolchain as the heartbeat job)
-        run: docker compose -f test/e2e/docker-compose.yml build distccd-server
+        run: |
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
+          export DEBIAN_IMAGE
+          docker compose -f test/e2e/docker-compose.yml build distccd-server
       - name: Build ccache directly inside the image, no distcc/distccd at all
         id: control_build
         continue-on-error: true

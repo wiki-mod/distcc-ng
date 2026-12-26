@@ -291,9 +291,11 @@ jobs:
           DISTCC_RELEASE_COMMIT: ${{ needs.setup.outputs.release_commit }}
         run: |
           test "$(git rev-parse --verify HEAD)" = "${VCS_REF}"
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
           docker build \
             --platform "linux/${{ matrix.platform }}" \
             --file docker/release/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
             --target "${DOCKERFILE_TARGET}" \
             --build-arg "VCS_REF=${VCS_REF}" \
             --build-arg "DISTCC_BUILD_IDENTITY=${DISTCC_BUILD_IDENTITY}" \
