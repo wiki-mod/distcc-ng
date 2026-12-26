@@ -11,7 +11,7 @@ pkgname=distcc-ng
 # Why: apk pkgver forbids "-"
 pkgver=3.6.5
 _fullver="$pkgver-NG"
-pkgrel=0
+pkgrel=1
 pkgdesc="wiki-mod/distcc-ng: a maintained fork of distcc, the distributed C/C++ compiler"
 url="https://github.com/wiki-mod/distcc-ng"
 arch="all"
@@ -74,6 +74,14 @@ package() {
 	ln -sf /usr/bin/distcc "$d"/gcc
 	ln -sf /usr/bin/distcc "$d"/g++
 	ln -sf /usr/bin/distcc "$d"/cpp
+
+	# What: Link the compiler names that distccd accepts.
+	# Why: The client sends gcc and g++ with a host prefix.
+	mkdir -p "$pkgdir"/usr/lib/distcc
+	local compiler
+	for compiler in cc c++ gcc g++ clang clang++ $CHOST-gcc $CHOST-g++; do
+		ln -s ../../bin/distcc "$pkgdir"/usr/lib/distcc/$compiler
+	done
 }
 
 pump() {

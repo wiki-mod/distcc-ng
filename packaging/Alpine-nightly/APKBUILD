@@ -6,7 +6,7 @@
 # From: #398
 pkgname=distcc-ng-nightly
 pkgver=20260822
-pkgrel=0
+pkgrel=1
 _commit="427f772da3bdb4255a5a8639e0e51b2c0f78064c"
 pkgdesc="wiki-mod/distcc-ng: nightly build from current_dev, not a stable release"
 url="https://github.com/wiki-mod/distcc-ng"
@@ -64,6 +64,14 @@ package() {
 	ln -sf /usr/bin/distcc "$d"/gcc
 	ln -sf /usr/bin/distcc "$d"/g++
 	ln -sf /usr/bin/distcc "$d"/cpp
+
+	# What: Link the compiler names that distccd accepts.
+	# Why: The client sends gcc and g++ with a host prefix.
+	mkdir -p "$pkgdir"/usr/lib/distcc
+	local compiler
+	for compiler in cc c++ gcc g++ clang clang++ $CHOST-gcc $CHOST-g++; do
+		ln -s ../../bin/distcc "$pkgdir"/usr/lib/distcc/$compiler
+	done
 }
 
 pump() {
