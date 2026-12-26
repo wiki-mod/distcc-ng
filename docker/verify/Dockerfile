@@ -8,12 +8,9 @@
 #   87).
 # From: Issue #264
 
-# What: Pins the base image to a specific debian:13.6 digest, full (not
-#   slim) variant.
-# Why: This image's whole point is carrying a large toolchain that the
-#   slim base would strip down.
-# From: Issue #264
-ARG DEBIAN_IMAGE=debian@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28aa50c09fd5ed7a4
+# What: Set by the caller from docker/base/Dockerfile.
+# Why: Without it, the build fails on scratch.
+ARG DEBIAN_IMAGE
 
 # What: Builds actionlint from source instead of using its release binary.
 # Why: Go statically embeds its stdlib, so an official actionlint release
@@ -31,7 +28,7 @@ RUN set -eu; \
     GOBIN=/out go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"; \
     /out/actionlint --version
 
-FROM ${DEBIAN_IMAGE}
+FROM ${DEBIAN_IMAGE:-scratch}
 
 ARG VCS_REF=unknown
 ARG VERSION=allinkl
@@ -53,6 +50,7 @@ WORKDIR /work
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && \
+    apt-get dist-upgrade -y && \
     apt-get install -y --no-install-recommends \
       # What: Core build toolchain (distcc-ng's own configure.ac/Makefile.in).
       # Why: clang is included alongside gcc/autotools since distcc-ng's

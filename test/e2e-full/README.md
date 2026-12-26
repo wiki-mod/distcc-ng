@@ -29,8 +29,8 @@ existing quick two-container hello-world-style check, which stays as-is.
   `docker/verify/Dockerfile`'s own sizing research), `ng` (throwaway,
   builds `current_dev`'s own distcc/distccd/pump fresh from the checkout
   under test), `native` (stable, Debian's packaged `distcc`+`distcc-pump`
-  via `apt`, pinned to the same Debian release as
-  `docker/release/Dockerfile`'s base image).
+  via `apt`, on the shared Debian image from
+  `docker/base/Dockerfile`).
 - `docker-compose.yml` -- brings both containers up idle (`sleep infinity`);
   the orchestrator flips which one runs `distccd` per leg.
 - `lib.sh` -- shared tarball-fetch+GPG-verify and server-log-counting

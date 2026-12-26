@@ -1,10 +1,29 @@
 # docker/
 
-`docker/` has two independent purposes -- don't confuse them:
+`docker/` has three parts -- don't confuse them:
 
+- **`docker/base/`**: the one Debian base image that every Debian-based
+  Dockerfile here and in `test/` uses.
 - **`docker/release/`**: this fork's own published runtime images.
 - **`docker/verify/`**: a verification/debug image for contributors/agents
   working on this repo's own source -- not a runtime image.
+
+## Base image (`docker/base/`)
+
+To change the Debian version, change only the `FROM` line in
+`docker/base/Dockerfile`. The Dockerfiles have no default for it, so a local
+build must pass it on:
+
+```bash
+DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
+docker build -f docker/release/Dockerfile --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" .
+```
+
+Every image build also runs `apt-get dist-upgrade`, so it contains the current
+Debian updates even when the base image is older.
+
+A build without `DEBIAN_IMAGE` stops with `exec: "/bin/sh"` not found. The scripts in
+`test/e2e/` and `test/e2e-full/` set it themselves.
 
 ## Release images (`docker/release/`)
 
@@ -89,6 +108,7 @@ docker pull ghcr.io/wiki-mod/distcc-ng-buildtools:latest
 
 Published automatically by `.github/workflows/verify-image-build.yml`'s
 `publish` job on every push to `current_dev` that touches `docker/verify/**`
+or the shared Debian base image
 (after `build_and_selftest` proves the image still works), and on a manual
 `workflow_dispatch` run -- never from a pull request. `:latest` is a moving
 tag (same channel philosophy as `distcc-ng-nightly`); each publish is also

@@ -41,6 +41,8 @@
 
 set -euo pipefail
 cd "$(dirname "$0")"
+DEBIAN_IMAGE="$(sh ../../scripts/debian-base-image.sh)"
+export DEBIAN_IMAGE
 # shellcheck source=lib.sh
 source ./lib.sh
 

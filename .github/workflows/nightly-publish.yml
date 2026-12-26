@@ -146,8 +146,10 @@ jobs:
         env:
           IMAGE_TAG: ghcr.io/${{ github.repository_owner }}/distcc-ng-nightly:latest
         run: |
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
           docker build \
             --file docker/release/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
             --build-arg "VCS_REF=${BUILT_SHA}" \
             --build-arg "VERSION=nightly" \
             --tag "${IMAGE_TAG}" \

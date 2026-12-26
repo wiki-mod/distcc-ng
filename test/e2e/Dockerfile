@@ -7,27 +7,11 @@
 # byte-identical compiler toolchains -- a prerequisite for comparing a
 # distributed compile against a local-only one.
 
-#
-# Was deliberately left unpinned (maintainer decision, 2026-07-28): this
-# image is rebuilt from scratch once a day
-# (.github/workflows/e2e-image-build.yml's schedule trigger), and tracking
-# the floating "trixie-slim" tag meant every rebuild picked up that day's
-# latest Debian security/backport updates -- an early-warning canary for an
-# upstream Debian package update breaking this project's build.
-#
-# Superseded (maintainer decision, 2026-07-30, issue #267): now pinned to a
-# fixed digest like docker/release/Dockerfile and docker/verify/Dockerfile,
-# to close Scorecard's PinnedDependenciesID finding. This measurably weakens
-# the canary's granularity -- the daily rebuild now produces a byte-identical
-# image until Dependabot's weekly docker-ecosystem scan (.github/dependabot.yml,
-# now covering this directory too) bumps the pinned digest, so an upstream
-# break is caught within a week rather than within a day. "trixie-slim" (a
-# suite name, not the literal "latest" tag) still bounds the tracked lineage
-# to the current Debian stable generation, matching docker/release/Dockerfile
-# and docker/verify/Dockerfile's own lineage.
-ARG DEBIAN_IMAGE=debian@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd
+# What: Set by the caller from docker/base/Dockerfile.
+# Why: Without it, the build fails on scratch.
+ARG DEBIAN_IMAGE
 
-FROM ${DEBIAN_IMAGE}
+FROM ${DEBIAN_IMAGE:-scratch}
 
 # noninteractive keeps apt from blocking on tzdata-style prompts in CI.
 ENV DEBIAN_FRONTEND=noninteractive
@@ -49,6 +33,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # deployment with libseccomp installed actually takes. docker/verify/ and
 # test/e2e-full/ already install it; this image was the sole holdout.
 RUN apt-get update && \
+    apt-get dist-upgrade -y && \
     apt-get install -y --no-install-recommends \
       autoconf \
       automake \

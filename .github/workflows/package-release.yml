@@ -305,9 +305,11 @@ jobs:
           VERSION_LABEL: ${{ needs.setup.outputs.version }}
           VCS_REF: ${{ github.sha }}
         run: |
+          DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
           docker build \
             --platform "linux/${{ matrix.platform }}" \
             --file docker/release/Dockerfile \
+            --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" \
             --target "${DOCKERFILE_TARGET}" \
             --build-arg "VCS_REF=${VCS_REF}" \
             --build-arg "VERSION=${VERSION_LABEL}" \

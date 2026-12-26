@@ -20,6 +20,8 @@ services:
       context: ../..
       dockerfile: test/e2e-full/Dockerfile
       target: ng
+      args:
+        - DEBIAN_IMAGE
     image: distcc-ng-e2e-full-ng:local
     # lib.sh/workload-*.sh live on the host, not baked into either image
     # (see the Dockerfile's own header comment on why workload source stays
@@ -57,6 +59,8 @@ services:
       context: ../..
       dockerfile: test/e2e-full/Dockerfile
       target: native
+      args:
+        - DEBIAN_IMAGE
     image: distcc-ng-e2e-full-native:local
     volumes:
       - ./:/e2e-scripts:ro

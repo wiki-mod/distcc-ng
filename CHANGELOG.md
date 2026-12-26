@@ -30,6 +30,13 @@ See `doc/release-versioning.md` for the full versioning and release process.
 
 ### Fixed
 
+- **All Debian-based images now use one current Debian** (13.8, before 13.5
+  and 13.6): `docker/base/Dockerfile` is the only place that names it, so one
+  Dependabot pull request can update every image. Every build also runs
+  `apt-get dist-upgrade`. The published images had missed Debian security
+  updates, for example for OpenSSL. A local
+  `docker build` must now pass `DEBIAN_IMAGE`, see `doc/docker.md`.
+
 - **`.github/release-drafter.yml`**: the entry template uses the
   `$CHANGE_REFERENCE` and `$CHANGE_TITLE` variables. release-drafter 8
   (#715) removed `$NUMBER` and `$TITLE` and rejects the old template.
