@@ -50,6 +50,7 @@ WORKDIR /work
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && \
+    apt-get dist-upgrade -y && \
     apt-get install -y --no-install-recommends \
       # What: Core build toolchain (distcc-ng's own configure.ac/Makefile.in).
       # Why: clang is included alongside gcc/autotools since distcc-ng's

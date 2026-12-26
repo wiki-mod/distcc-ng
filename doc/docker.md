@@ -19,7 +19,10 @@ DEBIAN_IMAGE="$(sh scripts/debian-base-image.sh)"
 docker build -f docker/release/Dockerfile --build-arg "DEBIAN_IMAGE=${DEBIAN_IMAGE}" .
 ```
 
-A build without it stops with `exec: "/bin/sh"` not found. The scripts in
+Every image build also runs `apt-get dist-upgrade`, so it contains the current
+Debian updates even when the base image is older.
+
+A build without `DEBIAN_IMAGE` stops with `exec: "/bin/sh"` not found. The scripts in
 `test/e2e/` and `test/e2e-full/` set it themselves.
 
 ## Release images (`docker/release/`)

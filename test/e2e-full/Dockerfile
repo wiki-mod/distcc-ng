@@ -48,6 +48,7 @@ WORKDIR /work
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && \
+    apt-get dist-upgrade -y && \
     apt-get install -y --no-install-recommends \
       # --- Real compiler + tools needed to run distcc/distccd itself ---
       build-essential \
