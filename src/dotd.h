@@ -27,3 +27,6 @@ int dcc_cleanup_dotd(const char *dotd_fname,
 int dcc_get_dotd_info(char **argv, char **dotd_fname,
                       int *needs_dotd, int *sets_dotd_target,
                       char **dotd_target);
+
+int dcc_dotd_cpp_args(char **argv, const char *output_file,
+                      char ***cpp_argv);

@@ -215,6 +215,16 @@ def _start_daemon_on_free_port(case, first_port, start_once):
               (first_port, DISTCC_TEST_PORT_LAST))
 
 
+# What: Removes a leftover test file if it exists.
+# Why: Any other error would let a stale file pass.
+def _remove_test_file(filename):
+    try:
+        os.remove(filename)
+    except OSError as e:
+        if e.errno != errno.ENOENT:
+            raise
+
+
 class SimpleDistCC_Case(comfychair.TestCase):
     '''Abstract base class for distcc tests'''
     def setup(self):
@@ -2539,11 +2549,7 @@ class NoDetachDaemon_Case(CompileHello_Case):
         that neither binds nor exits within the deadline fails the test
         with its log instead of moving on to the next port."""
         self.server_port = port
-        try:
-            os.remove(self.daemon_pidfile)
-        except OSError as e:
-            if e.errno != errno.ENOENT:
-                raise
+        _remove_test_file(self.daemon_pidfile)
         cmd = (self.distccd() +
                "--no-detach --daemon --verbose --log-file %s --pid-file %s "
                "--port %d --listen 127.0.0.1 --allow 127.0.0.1 "
@@ -3049,10 +3055,7 @@ class DashMD_DashMF_DashMT_Case(CompileHello_Case):
 
     def runtest(self):
         """Inspect the dependency file only after the compile closes it."""
-        try:
-          os.remove('dotd_filename')
-        except OSError:
-          pass
+        _remove_test_file('dotd_filename')
         self.compile();
         with open("dotd_filename") as f:
             dotd_contents = f.read()
@@ -3073,10 +3076,7 @@ class DashMMD_Case(CompileHello_Case):
 
     def runtest(self):
         """Keep -MMD coverage distinct from the existing -MD case."""
-        try:
-            os.remove('dotd_mmd_filename')
-        except OSError:
-            pass
+        _remove_test_file('dotd_mmd_filename')
         self.compile()
         with open("dotd_mmd_filename") as f:
             dotd_contents = f.read()
@@ -3091,15 +3091,67 @@ class DashWpMD_Case(CompileHello_Case):
 
     def runtest(self):
         """Inspect the dependency file only after the compile closes it."""
-        try:
-          os.remove('depsfile')
-        except OSError:
-          pass
+        _remove_test_file('depsfile')
         self.compile()
         with open('depsfile') as f:
             deps = f.read()
         self.assert_re_search(r"testhdr\.h", deps)
         self.assert_re_search(r"stdio\.h", deps)
+
+
+class DependencyOutput_Case(CompileHello_Case):
+    """Compare dependency files with the ones the compiler writes itself."""
+
+    # What: Lists options and whether targets must match.
+    # Why: The -Wp target depends on compiler and mode.
+    cases = [
+        ("-MMD -o obj.dir/x.c.1.o", True),
+        ("-MMD -oobj.dir/x.o", True),
+        ("-MMD -o obj.dir/x", True),
+        ("-MMD", True),
+        ("-MMD -o obj.dir/x.o -MF obj.dir/deps", True),
+        ("-MMD -o obj.dir/x.o -MTjoined", True),
+        ("-MMD -o obj.dir/x.o -MT first -MT second", True),
+        ("-MMD -o obj.dir/x.o -MT first -MQ 'a$b'", True),
+        ("-MMD -o 'obj.dir/a$b.o'", True),
+        ("-Wp,-MMD,obj.dir/deps -o obj.dir/x.o", False),
+    ]
+
+    # What: Compiles once and returns its dependency rules.
+    # Why: Every run must start without older output.
+    def _dependencies(self, command):
+        shutil.rmtree("obj.dir", ignore_errors=True)
+        os.mkdir("obj.dir")
+        for name in ("testtmp.o", "testtmp.d"):
+            _remove_test_file(name)
+        self.runcmd(command)
+        rules = {}
+        for name in glob.glob("*.d") + glob.glob("obj.dir/*"):
+            if name == "obj.dir" or not os.path.isfile(name):
+                continue
+            with open(name, "rb") as f:
+                data = f.read()
+            if b"testhdr.h" in data and not data.startswith(b"\x7fELF"):
+                text = data.decode().replace("\\\n", " ")
+                target, sources = text.split(":", 1)
+                rules[name] = (target.split(), sources.split())
+        return rules
+
+    def runtest(self):
+        for options, same_target in self.cases:
+            args = "%s -c %s %s" % (self._cc, self.sourceFilename(), options)
+            expected = self._dependencies(args)
+            actual = self._dependencies(self.distcc_without_fallback() + args)
+            self.assert_equal(len(expected), 1)
+            if not same_target:
+                expected = {k: v[1] for k, v in expected.items()}
+                actual = {k: v[1] for k, v in actual.items()}
+            if actual != expected:
+                self.fail("%s: expected %r, got %r"
+                          % (options, expected, actual))
+        with open(self.daemon_logfile) as f:
+            jobs = f.read().count("COMPILE_OK")
+        self.assert_equal(jobs, len(self.cases))
 
 
 class ZstdPumpCompile_Case(CompileHello_Case):
@@ -3142,12 +3194,7 @@ class ZstdPumpCompile_Case(CompileHello_Case):
             raise comfychair.NotRunError(
                 "this distcc build has no zstd support (configure "
                 "--without-zstd)")
-        try:
-            os.remove('zstd_pump_test.d')
-        except OSError:
-            # Fine if it doesn't exist -- this is best-effort cleanup of a
-            # possible leftover from a previous run, not a precondition.
-            pass
+        _remove_test_file('zstd_pump_test.d')
         CompileHello_Case.runtest(self)
 
         # The dependency file must have actually arrived via the DOTD wire
@@ -3194,10 +3241,7 @@ class SplitDwarfPumpMixin:
             % self.sourceFilename())
         produced = os.path.exists("sdprobe.dwo")
         for f in ("sdprobe.o", "sdprobe.dwo"):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+            _remove_test_file(f)
         if rc != 0 or not produced:
             raise comfychair.NotRunError(
                 "compiler produces no external .dwo for -gsplit-dwarf")
@@ -3236,10 +3280,7 @@ class SplitDwarfLzoPumpCompile_Case(SplitDwarfPumpMixin, CompileHello_Case):
     def runtest(self):
         self._require_pump_and_split_dwarf()
         for f in ("testtmp.dwo", self._depsfile):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+            _remove_test_file(f)
         CompileHello_Case.runtest(self)
         self._check_split_dwarf_results(self._depsfile, 6000)
 
@@ -3263,10 +3304,7 @@ class SplitDwarfZstdPumpCompile_Case(SplitDwarfPumpMixin, CompileHello_Case):
                 "this distcc build has no zstd support (configure --without-zstd)")
         self._require_pump_and_split_dwarf()
         for f in ("testtmp.dwo", self._depsfile):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+            _remove_test_file(f)
         CompileHello_Case.runtest(self)
         self._check_split_dwarf_results(self._depsfile, 6001)
 
@@ -3316,18 +3354,12 @@ class SplitDwarfEmptyDwoPump_Case(SplitDwarfPumpMixin, CompileHello_Case):
             % self.sourceFilename())
         produced = os.path.exists("sdprobe.dwo")
         for f in ("sdprobe.o", "sdprobe.dwo"):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+            _remove_test_file(f)
         if rc != 0 or produced:
             raise comfychair.NotRunError(
                 "this clang still emits a .dwo under -g0; can't force empty DDWO")
         for f in ("testtmp.dwo", self._depsfile):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+            _remove_test_file(f)
         CompileHello_Case.runtest(self)
         # No .dwo is expected here, but the .d (DOTD, sent after the empty DDWO)
         # must still arrive -- the empty-DDWO skip must not end the stream.
@@ -5047,6 +5079,7 @@ tests = [
          DotD_Case,
          DashMD_DashMF_DashMT_Case,
          DashMMD_Case,
+         DependencyOutput_Case,
          Compile_c_Case,
          ImplicitCompilerScan_Case,
          StripArgs_Case,

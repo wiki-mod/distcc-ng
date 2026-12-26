@@ -81,14 +81,8 @@ int dcc_cpp_maybe(char **argv, char *input_fname, char **cpp_fname,
 
     /* We strip the -o option and allow cpp to write to stdout, which is
      * caught in a file.  Sun cc doesn't understand -E -o, and gcc screws up
-     * -MD -E -o.
-     *
-     * There is still a problem here with -MD -E -o, gcc writes dependencies
-     * to a file determined by the source filename.  We could fix it by
-     * generating a -MF option, but that would break compilation with older
-     * versions of gcc.  This is only a problem for people who have the source
-     * and objects in different directories, and who don't specify -MF.  They
-     * can fix it by specifying -MF.  */
+     * -MD -E -o.  The caller supplies -MF and -MQ for -MD and -MMD, see
+     * dcc_dotd_cpp_args().  */
 
     if ((ret = dcc_strip_dasho(argv, &cpp_argv))
         || (ret = dcc_set_action_opt(cpp_argv, "-E")))

@@ -837,6 +837,22 @@ static int dcc_get_max_retries(void)
 }
 
 /*
+ * What: Detects -MD or -MMD inside a -Wp option.
+ * Why: CPP names its target without the output path.
+ */
+static int dcc_wp_sets_dotd(char **argv)
+{
+    int i;
+
+    for (i = 0; argv[i]; i++) {
+        if (str_startswith("-Wp,", argv[i]) &&
+            (strstr(argv[i], ",-MD,") || strstr(argv[i], ",-MMD,")))
+            return 1;
+    }
+    return 0;
+}
+
+/*
  * What: Dispatches compiler argv and returns status.
  * Why: Transport and compiler results are distinct.
  */
@@ -850,7 +866,9 @@ dcc_build_somewhere(char *argv[],
     char **server_side_argv = NULL;
     char **localcpp_server_argv = NULL;
     char **remotecpp_server_argv = NULL;
+    char **localcpp_argv = NULL;
     char *server_stderr_fname = NULL;
+    int cpp_owns_dotd;
     int needs_dotd = 0;
     int sets_dotd_target = 0;
     pid_t cpp_pid = 0;
@@ -865,6 +883,7 @@ dcc_build_somewhere(char *argv[],
 
     max_retries = dcc_get_max_retries();
 
+    cpp_owns_dotd = dcc_wp_sets_dotd(argv);
     if ((ret = dcc_expand_preprocessor_options(&argv)) != 0)
         goto clean_up;
 
@@ -984,7 +1003,17 @@ dcc_build_somewhere(char *argv[],
     if (host->cpp_where == DCC_CPP_ON_CLIENT) {
         files = NULL;
 
-        if ((ret = dcc_cpp_maybe(argv, input_fname, &cpp_fname, &cpp_pid) != 0))
+        /*
+         * What: Reuses the CPP argv across failed hosts.
+         * Why: Its dependency options never change.
+         */
+        if (localcpp_argv == NULL && !cpp_owns_dotd) {
+            if ((ret = dcc_dotd_cpp_args(argv, output_fname, &localcpp_argv)))
+                goto fallback;
+        }
+
+        if ((ret = dcc_cpp_maybe(localcpp_argv ? localcpp_argv : argv,
+                                 input_fname, &cpp_fname, &cpp_pid) != 0))
             goto fallback;
 
         /*
@@ -1028,11 +1057,14 @@ dcc_build_somewhere(char *argv[],
             if ((ret = dcc_copy_argv(argv, &remotecpp_server_argv, 2)))
                 goto fallback;
             if (needs_dotd && !sets_dotd_target) {
-               dcc_argv_append(remotecpp_server_argv, strdup("-MT"));
-               if (dotd_target == NULL)
-                   dcc_argv_append(remotecpp_server_argv, strdup(output_fname));
-               else
-                   dcc_argv_append(remotecpp_server_argv, strdup(dotd_target));
+               /*
+                * What: Quotes the default target, not the environment's.
+                * Why: The driver passes its own default via -MQ.
+                */
+               dcc_argv_append(remotecpp_server_argv,
+                               strdup(dotd_target ? "-MT" : "-MQ"));
+               dcc_argv_append(remotecpp_server_argv,
+                               strdup(dotd_target ? dotd_target : output_fname));
             }
         }
         server_side_argv = remotecpp_server_argv;
@@ -1201,6 +1233,9 @@ dcc_build_somewhere(char *argv[],
     }
     if (localcpp_server_argv != NULL) {
         free(localcpp_server_argv);
+    }
+    if (localcpp_argv != NULL) {
+        dcc_free_argv(localcpp_argv);
     }
     free(discrepancy_filename);
     return ret;

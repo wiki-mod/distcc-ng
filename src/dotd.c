@@ -183,7 +183,7 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
     char *input_file;
     char *output_file;
     char **new_args;  /* will throw this away */
-    int has_dash_o = 0;
+    int has_driver_md = 0;
     char *env_var = 0;
     int i;
     char *a;
@@ -199,14 +199,10 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
     }
 
     for (i = 0; (a = argv[i]); i++) {
-        if (strcmp(a, "-MT") == 0) {
+        if (strncmp(a, "-MT", 3) == 0 || strncmp(a, "-MQ", 3) == 0) {
             *sets_dotd_target = 1;
-            ++i;
-            continue;
-        }
-        if (strcmp(a, "-MQ") == 0) {
-            *sets_dotd_target = 1;
-            ++i;
+            if (a[3] == '\0' && argv[i+1])
+                ++i;
             continue;
         }
         /* Catch-all for all -MD, -MMD, etc, options.
@@ -215,13 +211,13 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
         if (strncmp(a, "-M", 2) == 0) {
             *needs_dotd = 1;
         }
+        if (strcmp(a, "-MD") == 0 || strcmp(a, "-MMD") == 0)
+            has_driver_md = 1;
         if (strcmp(a, "-MF") == 0) {
-            ++i;
-            deps_output = argv[i];
+            if (argv[i+1])
+                deps_output = argv[++i];
         } else if (strncmp(a, "-MF", 3) == 0) {
             deps_output = argv[i] + 3;
-        } else if (strcmp(a, "-o") == 0) {
-            has_dash_o = 1;
         }
     }
 
@@ -241,8 +237,11 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
         }
     }
 
-    /* ok, so there is no explicit setting of the deps filename. */
-    deps_output = env_var;
+    /*
+     * What: Use the environment only without -MD or -MMD.
+     * Why: Those options override it in GCC.
+     */
+    deps_output = has_driver_md ? NULL : env_var;
     if (deps_output) {
         char *space;
         *dotd_fname = strdup(deps_output);
@@ -266,16 +265,18 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
         char *extension;
         char *tmp_dotd_fname;
         dcc_scan_args(argv, &input_file, &output_file, &new_args);
-        /* if .o is set, just append .d.
-         * otherwise, take the basename of the input, and set the suffix to .d */
-        if (has_dash_o)
-          tmp_dotd_fname = strdup(output_file);
-        else
-          tmp_dotd_fname = strdup(input_file);
+        /*
+         * What: Derive the name from the object file.
+         * Why: The scan also resolves -oFILE and no -o.
+         */
+        tmp_dotd_fname = strdup(output_file);
         if (tmp_dotd_fname == NULL) return EXIT_OUT_OF_MEMORY;
-        extension = dcc_find_extension(tmp_dotd_fname);
-        /* Whether derived from input or output filename, we peel the extension
-           off (if it exists). */
+        /*
+         * What: Look for the suffix in the basename only.
+         * Why: A directory name can contain a dot.
+         */
+        extension = dcc_find_extension((char *)
+                                       dcc_find_basename(tmp_dotd_fname));
         if (extension) {
           /* dcc_find_extension guarantees that there is space for 'd'. */
           extension[1] = 'd';
@@ -294,4 +295,40 @@ int dcc_get_dotd_info(char **argv, char **dotd_fname,
         }
         return 0;
     }
+}
+
+/*
+ * What: Adds the driver's implicit -MF and -MQ values.
+ * Why: The -E run has no -o to derive them from.
+ * From: distcc/distcc#62
+ */
+int dcc_dotd_cpp_args(char **argv, const char *output_file,
+                      char ***cpp_argv)
+{
+    char *dotd_fname = NULL;
+    char *dotd_target;
+    char *target = NULL;
+    int needs_dotd, sets_dotd_target;
+    int ret;
+
+    if (!dcc_argv_search(argv, "-MD") && !dcc_argv_search(argv, "-MMD"))
+        return 0;
+
+    if ((ret = dcc_get_dotd_info(argv, &dotd_fname, &needs_dotd,
+                                 &sets_dotd_target, &dotd_target)))
+        return ret;
+    if ((ret = dcc_copy_argv(argv, cpp_argv, 4))) {
+        free(dotd_fname);
+        return ret;
+    }
+
+    dcc_argv_append(*cpp_argv, strdup("-MF"));
+    dcc_argv_append(*cpp_argv, dotd_fname);
+    if (!sets_dotd_target) {
+        if (!(target = strdup(output_file)))
+            return EXIT_OUT_OF_MEMORY;
+        dcc_argv_append(*cpp_argv, strdup("-MQ"));
+        dcc_argv_append(*cpp_argv, target);
+    }
+    return 0;
 }

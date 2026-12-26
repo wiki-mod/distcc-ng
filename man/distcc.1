@@ -934,17 +934,6 @@ incompatible versions.  Compiler errors about link problems or
 declarations in system header files are usually due to mismatched or
 incorrectly installed compilers.
 .PP
-gcc's
-.B -MD
-option can produce output in the wrong directory if the source and
-object files are in different directories and the
-.B -MF
-option is not used.  There is no perfect solution because of
-incompatible changes between gcc versions.  Explicitly specifying the
-dependency output file with
-.B -MF
-will fix the problem.
-.PP
 TCP mode connections should only be used on trusted networks.
 .PP
 Including slow machines in the list of volunteer hosts can slow the

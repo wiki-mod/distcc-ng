@@ -563,56 +563,16 @@ static int tweak_include_arguments_for_server(char **argv,
 }
 
 /*
- * What: Extract the requested dependency output target.
- * Why: The compiler otherwise adds to its own target list.
- */
-static int dcc_convert_mt_to_dotd_target(char **argv, char **dotd_target)
-{
-    int i;
-    *dotd_target = NULL;
-
-    for (i = 0; argv[i]; ++i) {
-        if (strcmp(argv[i], "-MT") == 0) {
-            break;
-        }
-    }
-
-    if (argv[i] == NULL)
-        return 0;
-
-    if (argv[i+1] == NULL) {
-        rs_trace("found -MT at the end of the command line");
-        return 1;
-    }
-
-    *dotd_target = argv[i+1];
-
-    for (; argv[i+2]; ++i) {
-        argv[i] = argv[i+2];
-    }
-
-    argv[i] = argv[i+2];
-
-    return 0;
-}
-
-
-/*
  * What: Prepare include paths and dependency output.
  * Why: Pump compiles in the daemon's input mirror.
  */
 static int tweak_arguments_for_server(char **argv,
                                       const char *root_dir,
                                       const char *deps_fname,
-                                      char **dotd_target,
                                       char ***tweaked_argv)
 {
     int ret;
-    *dotd_target = 0;
     if ((ret = dcc_copy_argv(argv, tweaked_argv, 3)))
-      return 1;
-
-    if ((ret = dcc_convert_mt_to_dotd_target(*tweaked_argv, dotd_target)))
       return 1;
 
     if (!dcc_argv_search(*tweaked_argv, "-MD") && !dcc_argv_search(*tweaked_argv, "-MMD")) {
@@ -687,7 +647,6 @@ static int dcc_run_job(int in_fd,
     int ret = 0, compile_ret = 0;
     char *orig_input = NULL, *orig_output = NULL;
     char *orig_input_tmp, *orig_output_tmp;
-    char *dotd_target = NULL;
     pid_t cc_pid;
     enum dcc_protover protover;
     enum dcc_compress compr;
@@ -828,7 +787,7 @@ static int dcc_run_job(int in_fd,
                                     (mode_t) opt_job_file_mode))
             || (ret = dcc_set_output(argv, temp_o))
             || (ret = tweak_arguments_for_server(argv, temp_dir, deps_fname,
-                                          &dotd_target, &tweaked_argv)))
+                                          &tweaked_argv)))
             goto out_cleanup;
         dcc_free_argv(argv);
         argv = tweaked_argv;
@@ -972,7 +931,7 @@ static int dcc_run_job(int in_fd,
             ret = dcc_cleanup_dotd(deps_fname,
                                    &cleaned_dotd,
                                    temp_dir,
-                                   dotd_target ? dotd_target : orig_output,
+                                   orig_output,
                                    temp_o);
             if (ret) goto out_cleanup;
             ret = dcc_x_file(out_fd, cleaned_dotd, "DOTD", compr, NULL);
